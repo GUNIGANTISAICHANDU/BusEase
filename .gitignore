@@ -1,0 +1,13 @@
+node_modules/
+.next/
+dist/
+coverage/
+.env*
+!.env.example
+.busease-pg-*/
+*.log
+*.db
+*.sqlite*
+*.pgpass
+*.tsbuildinfo
+next-env.d.ts

@@ -1,0 +1,139 @@
+import "./guard.mjs";
+import next from "next";
+import { preview } from "vite";
+import { chromium } from "playwright-core";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import assert from "node:assert/strict";
+import { buildApp } from "../dist/app.js";
+
+const host = "127.0.0.1";
+const local = (port) => "http://localhost:" + port;
+const ports = { customer: 3000, admin: 5173 };
+const close = [];
+let browser;
+async function page(name, width = 1250) {
+  const tab = await browser.newPage({ viewport: { width, height: 900 } });
+  tab.setDefaultTimeout(10000);
+  tab.on("pageerror", (e) => console.error("Page error", e.message));
+  tab.on("response", (res) => {
+    if (res.status() >= 400 && res.status() !== 401)
+      console.error(res.url(), res.status());
+  });
+  await tab.route("**/*", (route) =>
+    new URL(route.request().url()).hostname === "localhost"
+      ? route.continue()
+      : route.abort(),
+  );
+  await tab.goto(local(ports[name]));
+  return tab;
+}
+const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
+const fill = (p, key, value) => p.locator('[name="' + key + '"]').fill(value);
+const visible = (p, text) =>
+  p.getByText(text, { exact: false }).first().waitFor();
+const fits = async (p) =>
+  assert.ok(
+    await p.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+    "Overflow on " + p.url(),
+  );
+const password = randomBytes(20).toString("hex");
+async function credentials(p, email, pw = password) {
+  await fill(p, "email", email);
+  await fill(p, "password", pw);
+}
+
+try {
+  for (const [name, port] of Object.entries(ports))
+    process.env[name.toUpperCase() + "_ORIGIN"] = local(port);
+  const api = await buildApp(undefined, false);
+  await api.listen({ host, port: 4000 });
+  close.push(() => api.close());
+  const app = next({ dev: false, dir: resolve("../../apps/customer") });
+  await app.prepare();
+  const server = createServer(app.getRequestHandler()).listen(
+    ports.customer,
+    host,
+  );
+  await once(server, "listening");
+  close.push(async () => {
+    server.closeAllConnections();
+    server.close();
+    await app.close();
+  });
+  for (const name of ["admin"]) {
+    const vite = await preview({
+      root: resolve("../../apps/" + name),
+      configFile: false,
+      preview: { host, port: ports[name], strictPort: true },
+    });
+    close.push(() => vite.close());
+  }
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  const c = await page("customer", 390);
+  await c.locator('input[type="date"]').waitFor();
+  await c.waitForFunction(
+    () => document.querySelector('input[type="date"]').value !== "",
+  );
+  await visible(c, "10% off up to");
+  await fits(c);
+  await click(c, "Swap cities");
+  assert.equal(await c.locator('input[name="to"]').inputValue(), "Bengaluru");
+  await click(c, "Swap cities");
+  await click(c, "Find buses");
+  await visible(c, "6 of 6 buses");
+  await c.getByLabel("Seat type").selectOption("Sleeper");
+  await visible(c, "3 of 6 buses");
+  await c.getByLabel("Sort buses").selectOption("price");
+  assert.ok(
+    (await c.locator(".fare strong").first().innerText()).includes("999"),
+  );
+  await fits(c);
+  await c.getByRole("link", { name: "Select" }).first().click();
+  await c.getByRole("button", { name: /Seat 1C, available/i }).click();
+  await click(c, "Create an account");
+  await fill(c, "name", "Test Rider");
+  await credentials(c, "rider@example.org");
+  await click(c, "Create account");
+  await fill(c, "phone", "9000000000");
+  await c.locator('select[name="boardId"]').selectOption({ index: 1 });
+  await c.locator('select[name="promoCode"]').selectOption("EASY10");
+  await visible(c, "You save");
+  await fits(c);
+  await c.getByRole("button", { name: /Hold seats/ }).click();
+  await click(c, "Confirm demo booking");
+  await visible(c, "Hebbal");
+  await visible(c, "with EASY10");
+  await visible(c, "Print ticket");
+  await fits(c);
+  await c.getByRole("link", { name: "My bookings" }).click();
+  await c.locator(".ticket-row").first().click();
+  await click(c, "Review cancellation");
+  await fill(c, "reason", "Travel dates changed");
+  await click(c, "Confirm cancellation");
+  await visible(c, "Refund reference");
+  await fits(c);
+  console.log("PASS customer mobile checkout, history, ticket and refund");
+
+  const a = await page("admin");
+  await credentials(a, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+  await click(a, "Sign in");
+  await visible(a, "Service overview");
+  await click(a, "Operators");
+  await visible(a, "GreenLine Travels");
+  await click(a, "Bookings");
+  await a.locator(".ticket-row").first().click();
+  await visible(a, "Test Rider");
+  console.log("PASS admin overview, fleet, booking inspection");
+} catch (e) {
+  console.error(e.message);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  for (const fn of close.reverse()) await fn();
+}
+process.exit(process.exitCode ?? 0);

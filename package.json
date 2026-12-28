@@ -1,0 +1,31 @@
+{
+  "name": "busease-platform",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/admin",
+    "apps/customer",
+    "services/api"
+  ],
+  "scripts": {
+    "db:local": "node services/api/prisma/local.mjs",
+    "db:stop": "node services/api/prisma/local.mjs stop",
+    "dev": "concurrently -k -n api,customer,admin \"npm run dev:api\" \"npm run dev:customer\" \"npm run dev:admin\"",
+    "test": "npm --workspace @busease/api run build && node --test services/api/test/unit.mjs",
+    "test:db": "npm test && node services/api/test/isolated.mjs",
+    "test:browser": "npm run build && node services/api/test/isolated.mjs --browser",
+    "db:admin": "npm --workspace @busease/api run db:admin",
+    "dev:api": "npm --workspace @busease/api run dev",
+    "dev:customer": "npm --workspace @busease/customer run dev",
+    "dev:admin": "npm --workspace @busease/admin run dev",
+    "build": "npm run build --workspaces --if-present",
+    "db:generate": "npm --workspace @busease/api run db:generate",
+    "db:migrate": "npm --workspace @busease/api run db:migrate",
+    "db:seed": "npm --workspace @busease/api run db:seed"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}
