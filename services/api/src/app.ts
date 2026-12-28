@@ -9,6 +9,7 @@ import { catalog } from "./catalog.js";
 import { bookings } from "./bookings.js";
 import { authentication } from "./auth.js";
 import { management } from "./management.js";
+import { assistant } from "./assistant/index.js";
 
 export async function buildApp(client?: PrismaClient, logger = true) {
   const secret = process.env.JWT_SECRET;
@@ -87,5 +88,6 @@ export async function buildApp(client?: PrismaClient, logger = true) {
   catalog(app, db);
   bookings(app, db);
   management(app, db);
+  assistant(app, db, secret);
   return app;
 }

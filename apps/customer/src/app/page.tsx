@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import {
   ArrowLeftRight,
@@ -206,11 +208,10 @@ function Deals() {
   );
 }
 function Explore({ tomorrow }: { tomorrow: string }) {
-  const [recent, setRecent] = useState<Route[]>([]);
+  const [recent, setRecent] = useState<Route[]>(() =>
+    tomorrow ? recentRoutes() : [],
+  );
   const [all, setAll] = useState(false);
-  useEffect(() => {
-    setRecent(recentRoutes());
-  }, []);
   const url = (r: Route) =>
     "/?" + new URLSearchParams({ from: r.from, to: r.to, date: tomorrow });
   return (
@@ -219,9 +220,9 @@ function Explore({ tomorrow }: { tomorrow: string }) {
         <div className="recent">
           <History size={17} /> Recent routes
           {recent.map((r) => (
-            <a key={url(r)} href={url(r)}>
+            <Link prefetch={false} key={url(r)} href={url(r)}>
               {r.from} → {r.to}
-            </a>
+            </Link>
           ))}
           <button
             onClick={() => {
@@ -258,7 +259,7 @@ function Explore({ tomorrow }: { tomorrow: string }) {
                 <>
                   <div className="routes">
                     {routes.slice(0, all ? routes.length : 6).map((r) => (
-                      <a key={url(r)} href={url(r)}>
+                      <Link prefetch={false} key={url(r)} href={url(r)}>
                         <div>
                           <b>
                             {r.from} <ArrowRight size={15} /> {r.to}
@@ -269,7 +270,7 @@ function Explore({ tomorrow }: { tomorrow: string }) {
                           </small>
                         </div>
                         <ArrowRight />
-                      </a>
+                      </Link>
                     ))}
                   </div>
                   {routes.length > 6 && (
@@ -298,8 +299,12 @@ function Explore({ tomorrow }: { tomorrow: string }) {
         <details>
           <summary>Where can I find my ticket?</summary>
           <p>
-            Open <a href="/bookings">My bookings</a> to finish a hold or print a
-            confirmed ticket. Schedules use Indian Standard Time.
+            Open{" "}
+            <Link prefetch={false} href="/bookings">
+              My bookings
+            </Link>{" "}
+            to finish a hold or print a confirmed ticket. Schedules use Indian
+            Standard Time.
           </p>
         </details>
         <details>
@@ -315,16 +320,23 @@ function Explore({ tomorrow }: { tomorrow: string }) {
   );
 }
 export default function Home() {
-  const [dates, setDates] = useState({ today: "", tomorrow: "" });
-  const [journey, setJourney] = useState<Journey | null>(null);
+  return (
+    <Suspense fallback={<HomeContent today="" tomorrow="" journey={null} />}>
+      <JourneyFromUrl />
+    </Suspense>
+  );
+}
+function JourneyFromUrl() {
+  const params = useSearchParams();
+  const from = params.get("from")?.trim(),
+    to = params.get("to")?.trim(),
+    date = params.get("date");
+  const journey =
+    from && to && date && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? { from, to, date }
+      : null;
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const from = params.get("from")?.trim(),
-      to = params.get("to")?.trim(),
-      date = params.get("date");
-    setDates({ today: day(), tomorrow: day(1) });
     if (from && to && date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      setJourney({ from, to, date });
       const recent = [
         { from, to },
         ...recentRoutes().filter((r) => r.from !== from || r.to !== to),
@@ -335,8 +347,25 @@ export default function Home() {
         /* Browsing works without storage. */
       }
     }
-  }, []);
-  const { today, tomorrow } = dates;
+  }, [from, to, date]);
+  return (
+    <HomeContent
+      key={params.toString()}
+      today={day()}
+      tomorrow={day(1)}
+      journey={journey}
+    />
+  );
+}
+function HomeContent({
+  today,
+  tomorrow,
+  journey,
+}: {
+  today: string;
+  tomorrow: string;
+  journey: Journey | null;
+}) {
   return (
     <main className={"home" + (journey ? " searching" : "")}>
       {!journey && (
@@ -368,11 +397,13 @@ export default function Home() {
         )}
       </div>
       <footer>
-        <a className="brand" href="/">
+        <Link prefetch={false} className="brand" href="/">
           <BusFront /> BusEase
-        </a>
+        </Link>
         <span>Demo bookings · No real payments</span>
-        <a href="/#help">Booking help</a>
+        <Link prefetch={false} href="/#help">
+          Booking help
+        </Link>
       </footer>
     </main>
   );

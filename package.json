@@ -12,6 +12,8 @@
     "db:stop": "node services/api/prisma/local.mjs stop",
     "dev": "concurrently -k -n api,customer,admin \"npm run dev:api\" \"npm run dev:customer\" \"npm run dev:admin\"",
     "test": "npm --workspace @busease/api run build && node --test services/api/test/unit.mjs",
+    "ai:key": "node services/api/configure-gemini.mjs",
+    "eval:ai": "npm --workspace @busease/api run build && node services/api/test/isolated.mjs --gemini",
     "test:db": "npm test && node services/api/test/isolated.mjs",
     "test:browser": "npm run build && node services/api/test/isolated.mjs --browser",
     "db:admin": "npm --workspace @busease/api run db:admin",

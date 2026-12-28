@@ -1,4 +1,5 @@
 // Run only against a freshly initialized, private cluster. Do not consume DATABASE_URL.
+import { parse } from "dotenv";
 import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -14,6 +15,19 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
+// The regular suites never send any data to a provider. Pass only the
+// dedicated key to the explicit live evaluation subprocess, never to Next.
+const live = process.argv.includes("--gemini");
+const env = live && existsSync(".env") ? parse(readFileSync(".env")) : {};
+const key = process.env.GEMINI_API_KEY?.trim() || env.GEMINI_API_KEY?.trim();
+if (live && (!key || /your_key_here|replace[-_ ]me/i.test(key))) {
+  console.error(
+    "Gemini evaluation NOT SCORED. No GEMINI_API_KEY in services/api/.env or server environment. 0 provider calls.",
+  );
+  process.exit(2);
+}
+process.env.GEMINI_API_KEY = "";
+process.env.GOOGLE_API_KEY = "";
 const win = process.platform === "win32";
 const installed = "C:/Program Files/PostgreSQL/19/bin";
 const bin =
@@ -72,7 +86,14 @@ try {
   node("../../node_modules/prisma/build/index.js", "migrate", "deploy");
   node("--import", "tsx", "prisma/seed.ts");
   node("--import", "tsx", "prisma/admin.ts");
-  node("--test", "test/integration.mjs");
+  if (live) {
+    process.env.GEMINI_API_KEY = key;
+    process.env.GEMINI_MODEL ||= env.GEMINI_MODEL || "";
+    node("test/evaluate.mjs");
+  } else {
+    node("--test", "test/assistant.mjs");
+    node("--test", "test/integration.mjs");
+  }
   if (process.argv.includes("--browser")) node("test/browser.mjs");
 } catch (error) {
   if (!running && existsSync(log)) console.error(readFileSync(log, "utf8"));

@@ -203,3 +203,23 @@ model SeatReservation {
   @@index([bookingId])
   @@map("seat_reservations")
 }
+
+model AssistantThread {
+  key       String   @id
+  revision  Int      @default(1)
+  state     Json
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("assistant_threads")
+}
+
+model TravelPolicy {
+  id       String @id
+  title    String
+  passage  String
+  keywords String
+  source   String
+
+  @@map("travel_policies")
+}

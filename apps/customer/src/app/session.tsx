@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {
   BusFront,
   Ticket,
@@ -7,6 +8,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { SessionProvider, useSession } from "../../../../shared/session";
+import { TravelAssistant } from "./travel-assistant";
 export {
   Access,
   Load,
@@ -23,6 +25,7 @@ export function CustomerSession({ children }: { children: React.ReactNode }) {
     >
       <Header />
       {children}
+      <TravelAssistant />
     </SessionProvider>
   );
 }
@@ -30,33 +33,33 @@ function Header() {
   const { user, loading, signOut } = useSession();
   return (
     <header className="nav">
-      <a className="brand" href="/">
+      <Link prefetch={false} className="brand" href="/">
         <span className="brandmark">
           <BusFront size={22} />
         </span>
         <span>
           Bus<b>Ease</b>
         </span>
-      </a>
+      </Link>
       <nav>
-        <a href="/#offers">
+        <Link prefetch={false} href="/#offers">
           <BadgePercent size={17} /> Offers
-        </a>
-        <a href="/#help">
+        </Link>
+        <Link prefetch={false} href="/#help">
           <CircleHelp size={17} /> Help
-        </a>
-        <a className="account" href="/bookings">
+        </Link>
+        <Link prefetch={false} className="account" href="/bookings">
           <Ticket size={17} /> My bookings
-        </a>
+        </Link>
         {!loading &&
           (user ? (
             <button className="login" onClick={signOut}>
               Sign out
             </button>
           ) : (
-            <a className="login account" href="/bookings">
+            <Link prefetch={false} className="login account" href="/bookings">
               <UserRound size={16} /> Sign in
-            </a>
+            </Link>
           ))}
       </nav>
     </header>

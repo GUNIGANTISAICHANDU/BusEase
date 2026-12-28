@@ -1,7 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { savings, type Offer } from "../../offers";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Armchair, ArrowLeft } from "lucide-react";
 import {
   Access,
@@ -36,15 +37,13 @@ type Data = { trip: Trip; seats: Seat[] };
 
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
-  const [back, setBack] = useState("/");
-  useEffect(() => {
-    setBack("/" + location.search);
-  }, []);
+  const search = useSearchParams().toString();
+  const back = search ? "/?" + search : "/";
   return (
     <main className="booking-page">
-      <a className="back" href={back}>
+      <Link prefetch={false} className="back" href={back}>
         <ArrowLeft size={15} /> Back to search
-      </a>
+      </Link>
       <Load<Data> publicData path={"/buses/trips/" + id}>
         {(data, reload) => <Journey {...data} reload={reload} />}
       </Load>
@@ -167,6 +166,7 @@ function Checkout({
   reload: () => void;
 }) {
   const { user, api } = useSession();
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -190,7 +190,7 @@ function Checkout({
         "/bookings/holds",
         { ...fields, tripId, seatLabels },
       );
-      location.assign("/bookings/" + booking.id);
+      router.push("/bookings/" + booking.id);
     } catch (err) {
       setError(message(err));
       setBusy(false);

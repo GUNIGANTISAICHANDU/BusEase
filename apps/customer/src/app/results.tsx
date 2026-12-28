@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -62,9 +63,9 @@ export function Results({
         </h1>
         <div className="date-nav">
           {date > today && (
-            <a aria-label="Previous day" href={url(-1)}>
+            <Link prefetch={false} aria-label="Previous day" href={url(-1)}>
               <ChevronLeft size={17} />
-            </a>
+            </Link>
           )}
           {day.toLocaleDateString("en-IN", {
             timeZone: "UTC",
@@ -72,9 +73,9 @@ export function Results({
             month: "short",
             day: "numeric",
           })}
-          <a aria-label="Next day" href={url(1)}>
+          <Link prefetch={false} aria-label="Next day" href={url(1)}>
             <ChevronRight size={17} />
-          </a>
+          </Link>
         </div>
       </div>
       <Load<{ trips: Trip[] }>
@@ -87,12 +88,12 @@ export function Results({
           ) : (
             <div className="empty">
               <p>No buses scheduled for this search.</p>
-              <a className="link" href={url(1)}>
+              <Link prefetch={false} className="link" href={url(1)}>
                 Try the next day →
-              </a>
-              <a className="link" href="/#routes">
+              </Link>
+              <Link prefetch={false} className="link" href="/#routes">
                 Browse routes
-              </a>
+              </Link>
             </div>
           )
         }
@@ -268,7 +269,8 @@ function Choices({
                 <small>{t.seatsLeft} seats left</small>
               </div>
               {t.seatsLeft ? (
-                <a
+                <Link
+                  prefetch={false}
                   className="primary"
                   href={
                     "/trip/" +
@@ -278,7 +280,7 @@ function Choices({
                   }
                 >
                   Select seats <ArrowRight size={16} />
-                </a>
+                </Link>
               ) : (
                 <b>Sold out</b>
               )}
@@ -302,9 +304,9 @@ function Choices({
           </article>
         );
       })}
-      <a href="/" className="back">
+      <Link prefetch={false} href="/" className="back">
         <ArrowLeft size={16} /> Back to routes
-      </a>
+      </Link>
     </>
   );
 }

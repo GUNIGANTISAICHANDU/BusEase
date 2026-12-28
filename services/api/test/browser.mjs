@@ -11,7 +11,17 @@ import { buildApp } from "../dist/app.js";
 
 const host = "127.0.0.1";
 const local = (port) => "http://localhost:" + port;
-const ports = { customer: 3000, admin: 5173 };
+// Let the OS choose free loopback ports even while the dev servers are running.
+async function allocatePort() {
+  const probe = createServer().listen(0, host);
+  await once(probe, "listening");
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+const ports = { customer: await allocatePort(), admin: await allocatePort() };
+const apiPort = await allocatePort();
+const allowedOrigins = new Set([...Object.values(ports), apiPort].map(local));
 const close = [];
 let browser;
 async function page(name, width = 1250) {
@@ -22,8 +32,21 @@ async function page(name, width = 1250) {
     if (res.status() >= 400 && res.status() !== 401)
       console.error(res.url(), res.status());
   });
+  // Change just the origin baked into the client builds. The entire request
+  // still goes through Chrome, CORS and cookies to this test's real Fastify API.
+  await tab.addInitScript((testApi) => {
+    const fetchRequest = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (
+        typeof input === "string" &&
+        input.startsWith("http://localhost:4000/")
+      )
+        input = testApi + input.slice("http://localhost:4000".length);
+      return fetchRequest(input, init);
+    };
+  }, local(apiPort));
   await tab.route("**/*", (route) =>
-    new URL(route.request().url()).hostname === "localhost"
+    allowedOrigins.has(new URL(route.request().url()).origin)
       ? route.continue()
       : route.abort(),
   );
@@ -51,7 +74,7 @@ try {
   for (const [name, port] of Object.entries(ports))
     process.env[name.toUpperCase() + "_ORIGIN"] = local(port);
   const api = await buildApp(undefined, false);
-  await api.listen({ host, port: 4000 });
+  await api.listen({ host, port: apiPort });
   close.push(() => api.close());
   const app = next({ dev: false, dir: resolve("../../apps/customer") });
   await app.prepare();
@@ -81,6 +104,38 @@ try {
   );
   await visible(c, "10% off up to");
   await fits(c);
+  await click(c, "Ask BusEase");
+  await click(c, "Bengaluru to Hyderabad tomorrow");
+  await visible(c, "Showing 4 of 6");
+  const chat = c.getByRole("dialog", { name: "BusEase Travel Assistant" });
+  await chat.locator(".be-option").first().waitFor();
+  assert.equal(await chat.locator(".be-option").count(), 4);
+  assert.match(
+    await chat.locator(".be-option a").first().getAttribute("href"),
+    /^\/trip\//,
+  );
+  await click(c, "Seats on option 1");
+  await visible(c, "Available seats & fares");
+  assert.ok((await chat.locator(".be-option li").count()) > 0);
+  assert.ok(await chat.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await fits(c);
+  await c.setViewportSize({ width: 1280, height: 800 });
+  await c
+    .getByRole("textbox", { name: "Travel question", exact: true })
+    .fill("Cancellation fees");
+  await click(c, "Send travel question");
+  await visible(c, "Cancellation and refund fees");
+  await visible(c, "10% of the discounted fare");
+  await c.keyboard.press("Escape");
+  await chat.waitFor({ state: "hidden" });
+  await click(c, "Ask BusEase");
+  await click(c, "Clear conversation");
+  await visible(c, "Where are you headed?");
+  await click(c, "Close assistant");
+  await c.setViewportSize({ width: 390, height: 900 });
+  console.log(
+    "PASS mobile and desktop chat, trip link, live seat labels, policy citation and reset",
+  );
   await click(c, "Swap cities");
   assert.equal(await c.locator('input[name="to"]').inputValue(), "Bengaluru");
   await click(c, "Swap cities");
