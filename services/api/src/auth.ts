@@ -1,9 +1,16 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, Role } from "@prisma/client";
 import { compare, hash } from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { account, email, HttpError, name, profile } from "./common.js";
+import {
+  account,
+  email,
+  HttpError,
+  name,
+  profile,
+  sessionCookies,
+} from "./common.js";
 
 const password = z
   .string()
@@ -20,9 +27,12 @@ const cookieSettings = {
   secure: process.env.NODE_ENV === "production",
 } as const;
 
-async function session(reply: FastifyReply, id: string) {
-  const token = await reply.jwtSign({ sub: id });
-  reply.setCookie("busease", token, { ...cookieSettings, maxAge: 8 * 3600 });
+async function session(reply: FastifyReply, user: { id: string; role: Role }) {
+  const token = await reply.jwtSign({ sub: user.id, aud: user.role });
+  reply.setCookie(sessionCookies[user.role], token, {
+    ...cookieSettings,
+    maxAge: 8 * 3600,
+  });
 }
 
 export async function authentication(app: FastifyInstance, db: PrismaClient) {
@@ -43,11 +53,13 @@ export async function authentication(app: FastifyInstance, db: PrismaClient) {
     },
   };
 
-  for (const operator of [false, true]) {
+  for (const role of ["CUSTOMER", "OPERATOR"] as const) {
+    const operator = role === "OPERATOR";
     app.post(
       operator ? "/auth/operator-application" : "/auth/register",
       limited,
       async (req, reply) => {
+        if (req.portal !== role) throw new HttpError(403, "Access denied.");
         const body = operator
           ? application.parse(req.body)
           : customer.parse(req.body);
@@ -56,7 +68,7 @@ export async function authentication(app: FastifyInstance, db: PrismaClient) {
             email: body.email,
             name: body.name,
             passwordHash: await hash(body.password, 12),
-            role: operator ? "OPERATOR" : "CUSTOMER",
+            role,
             ...(operator && {
               operator: {
                 create: {
@@ -68,7 +80,7 @@ export async function authentication(app: FastifyInstance, db: PrismaClient) {
           },
           select: profile,
         });
-        await session(reply, user.id);
+        await session(reply, user);
         return reply.code(201).send({ user });
       },
     );
@@ -81,15 +93,15 @@ export async function authentication(app: FastifyInstance, db: PrismaClient) {
       select: { ...profile, passwordHash: true },
     });
     const valid = await compare(body.password, record?.passwordHash ?? dummy);
-    if (!record || !valid)
-      throw new HttpError(401, "Invalid email or password.");
+    if (!record || !valid || record.role !== req.portal)
+      throw new HttpError(401, "Invalid email or password for this portal.");
     const { passwordHash, ...user } = record;
-    await session(reply, user.id);
+    await session(reply, user);
     return { user };
   });
   app.get("/auth/me", async (req) => ({ user: await account(req, db) }));
-  app.post("/auth/logout", async (_req, reply) => {
-    reply.clearCookie("busease", cookieSettings);
+  app.post("/auth/logout", async (req, reply) => {
+    reply.clearCookie(sessionCookies[req.portal], cookieSettings);
     return { signedOut: true };
   });
 }

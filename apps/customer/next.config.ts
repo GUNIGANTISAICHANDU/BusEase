@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
+  devIndicators: false,
   output: "standalone",
   async redirects() {
     // Keep the dev site on the origin the API allows for credentialed requests.

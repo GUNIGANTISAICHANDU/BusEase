@@ -2,7 +2,7 @@
 
 Use synthetic passenger data. This project only simulates bookings and refunds. No card details, payment gateway or provider credentials are used.
 
-- A random JWT_SECRET is required. Sessions last eight hours in host-only httpOnly SameSite=Lax cookies with Secure enabled in production. Logout clears the browser cookie. A copied token remains valid until expiry. All roles share one session per browser profile.
+- A random JWT_SECRET is required. Each portal has a separate eight-hour session in a host-only HttpOnly SameSite=Lax cookie with Secure enabled in production. The API checks the portal against the browser origin, signed token audience and current database role. Logout clears only that portal's cookie. A copied token remains valid until expiry. The old shared cookie is ignored.
 - Passwords use bcrypt cost 12. Public payloads cannot assign roles. Local administrator creation is create-only and refuses existing accounts. Operators need admin approval before accessing their own fleet. Auth routes limit attempts per source IP per minute within one process.
 - Browser origins are allowlisted. Cross-origin writes from unlisted browser origins are rejected. Non-browser requests without Origin still require the relevant session. Requests have a 32 KiB body limit. Restricted reads use the current database identity, with fleet or ownership filters.
 - Keep local environment files and the private database directory out of Git. The development cluster uses its own bootstrap user. Restrict filesystem access and use separate least-privilege runtime and migration roles in a deployment.

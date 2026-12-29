@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { dateTime, Load, message, money, useSession } from "./session";
 
+import { Search, TicketCheck } from "lucide-react";
+import { Spinner } from "./identity";
 export type Passenger = {
   pnr: string;
   passengerData: {
@@ -33,38 +35,117 @@ export type Booking = Passenger & {
 };
 type Quote = { cancellationFee: number; refundAmount: number };
 
-export function BookingList({ open }: { open: (id: string) => void }) {
+export function BookingList({
+  open,
+  confirmedOnly = false,
+}: {
+  open: (id: string) => void;
+  confirmedOnly?: boolean;
+}) {
   const { user } = useSession();
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState(confirmedOnly ? "CONFIRMED" : "");
+  const [limit, setLimit] = useState(15);
   return (
     <Load<{ bookings: Booking[] }>
       path={user?.role === "ADMIN" ? "/admin/bookings" : "/bookings"}
     >
-      {({ bookings }) =>
-        bookings.length ? (
-          bookings.map((b) => (
-            <button
-              key={b.id}
-              className="ticket-row"
-              onClick={() => open(b.id)}
-            >
-              <span>
-                <strong>
-                  {b.trip.fromCity.name} → {b.trip.toCity.name}
-                </strong>
-                <small>{dateTime(b.trip.departureAt)}</small>
+      {({ bookings }) => {
+        const shown = bookings.filter(
+          (b) =>
+            (!status || status === b.status) &&
+            [
+              b.pnr,
+              b.passengerData.name,
+              b.trip.fromCity.name,
+              b.trip.toCity.name,
+              b.trip.bus.operator.name,
+              b.trip.bus.registrationNo,
+            ]
+              .join(" ")
+              .toLowerCase()
+              .includes(query.trim().toLowerCase()),
+        );
+        return bookings.length ? (
+          <div className="ticket-list">
+            <div className="booking-tools">
+              <span className="input-with-icon">
+                <Search />
+                <input
+                  aria-label="Search bookings"
+                  placeholder="PNR, passenger, route or bus"
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setLimit(15);
+                  }}
+                />
               </span>
-              <span>
-                {b.pnr}
-                <small>Seats · {b.seatLabels.join(", ")}</small>
-              </span>
-              <span className="kicker">{b.status}</span>
-              <b>{money(b.totalFare)} →</b>
-            </button>
-          ))
+              <select
+                aria-label="Booking status"
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value);
+                  setLimit(15);
+                }}
+              >
+                <option value="">All statuses</option>
+                {["HELD", "CONFIRMED", "CANCELLED", "EXPIRED"].map((k) => (
+                  <option key={k} value={k}>
+                    {k[0] + k.slice(1).toLowerCase()}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="ticket-count" aria-live="polite">
+              {shown.length} of {bookings.length} bookings
+            </p>
+            {shown.slice(0, limit).map((b) => (
+              <button
+                key={b.id}
+                className="ticket-row"
+                onClick={() => open(b.id)}
+              >
+                <span>
+                  <strong>
+                    {b.trip.fromCity.name} → {b.trip.toCity.name}
+                  </strong>
+                  <small>{dateTime(b.trip.departureAt)}</small>
+                </span>
+                <span>
+                  {b.pnr}
+                  <small>Seats · {b.seatLabels.join(", ")}</small>
+                </span>
+                <span className={"kicker " + b.status}>{b.status}</span>
+                <b>{money(b.totalFare)} →</b>
+              </button>
+            ))}
+            {shown.length === 0 && (
+              <button
+                className="link"
+                onClick={() => {
+                  setQuery("");
+                  setStatus("");
+                }}
+              >
+                No matches · Clear filters
+              </button>
+            )}
+            {shown.length > limit && (
+              <button className="link" onClick={() => setLimit((n) => n + 15)}>
+                Show more bookings
+              </button>
+            )}
+          </div>
         ) : (
-          <p>No bookings yet.</p>
-        )
-      }
+          <div className="no-tickets">
+            <TicketCheck />
+            <h3>No bookings yet</h3>
+            <p>New reservations will appear here.</p>
+          </div>
+        );
+      }}
     </Load>
   );
 }
@@ -110,9 +191,14 @@ function Details({ b, reload }: { b: Booking; reload: () => void }) {
     }
   }
   return (
-    <article className="ticket-card">
+    <article className="ticket-card" aria-busy={busy}>
+      {busy && (
+        <div className="processing" role="status">
+          <Spinner /> Updating ticket…
+        </div>
+      )}
       <div className="ticket-top">
-        <span className="kicker">DEMO · {b.status}</span>
+        <span className={"status " + b.status}>DEMO · {b.status}</span>
         <strong>PNR {b.pnr}</strong>
       </div>
       <h2>

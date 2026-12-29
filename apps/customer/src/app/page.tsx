@@ -1,12 +1,14 @@
 "use client";
 import Link from "next/link";
-import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState, useTransition } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   ArrowLeftRight,
   ArrowRight,
-  BusFront,
+  Compass,
+  ChevronDown,
+  CircleAlert,
   CalendarDays,
   Check,
   CircleDot,
@@ -21,6 +23,7 @@ import {
 import { Load, money, useSession } from "./session";
 import { Results } from "./results";
 import type { Offer } from "./offers";
+import { Wordmark, Spinner } from "../../../../shared/identity";
 import "./home.css";
 
 type Route = { from: string; to: string };
@@ -44,6 +47,143 @@ function recentRoutes(): Route[] {
     return [];
   }
 }
+const landmarks = [
+  "Hyderabad",
+  "Bengaluru",
+  "Chennai",
+  "Mysuru",
+  "Vijayawada",
+  "Mumbai",
+  "Visakhapatnam",
+  "Pune",
+  "Coimbatore",
+  "Tirupati",
+];
+function CityField({
+  cities,
+  label,
+  value,
+  change,
+}: {
+  cities: string[];
+  label: "From" | "To";
+  value: string;
+  change: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [filter, setFilter] = useState("");
+  const name = label.toLowerCase();
+  const matches = cities
+    .filter((c) => c.toLowerCase().includes(filter.toLowerCase().trim()))
+    .slice(0, 7);
+  const show = open && !!cities.length;
+  const list = name + "-cities";
+  const choose = (v: string) => {
+    change(v);
+    setFilter("");
+    setActive(-1);
+    setOpen(false);
+  };
+  const expand = () => {
+    setOpen(true);
+    setFilter("");
+    setActive(-1);
+  };
+  return (
+    <div className={"place " + name}>
+      <label htmlFor={name + "-input"}>
+        {label === "From" ? <CircleDot /> : <MapPin />}
+        <span>
+          {label}
+          <input
+            id={name + "-input"}
+            role="combobox"
+            aria-controls={list}
+            aria-expanded={show}
+            aria-autocomplete="list"
+            aria-activedescendant={
+              show && active >= 0 ? list + active : undefined
+            }
+            autoComplete="off"
+            name={name}
+            required
+            placeholder={label === "From" ? "Leaving from" : "Going to"}
+            value={value}
+            onFocus={(e) => {
+              expand();
+              e.target.select();
+            }}
+            onClick={(e) => {
+              if (!open) {
+                expand();
+                e.currentTarget.select();
+              }
+            }}
+            onChange={(e) => {
+              change(e.target.value);
+              setFilter(e.target.value);
+              setOpen(true);
+              setActive(-1);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setOpen(false);
+                setActive(-1);
+              }
+              if (
+                matches.length &&
+                (e.key === "ArrowUp" || e.key === "ArrowDown")
+              ) {
+                e.preventDefault();
+                setOpen(true);
+                setActive(
+                  (active +
+                    (e.key === "ArrowDown" ? 1 : active < 0 ? 0 : -1) +
+                    matches.length) %
+                    matches.length,
+                );
+              }
+              if (
+                e.key === "Enter" &&
+                show &&
+                (active >= 0 || matches.length === 1)
+              ) {
+                e.preventDefault();
+                choose(matches[active < 0 ? 0 : active]);
+              }
+            }}
+            onBlur={() => setOpen(false)}
+          />
+        </span>
+      </label>
+      {show && (
+        <div
+          role="listbox"
+          id={list}
+          aria-label={label + " cities"}
+          className="city-menu"
+        >
+          {matches.map((city, i) => (
+            <div
+              role="option"
+              id={list + i}
+              key={city}
+              aria-selected={i === active}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => choose(city)}
+            >
+              <MapPin size={16} />
+              {city}
+              {city === value && <Check size={16} />}
+            </div>
+          ))}
+          {!matches.length && <p>No matching cities</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 function SearchForm({
   initial,
   today,
@@ -54,98 +194,165 @@ function SearchForm({
   tomorrow: string;
 }) {
   const { api } = useSession();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  const [offline, setOffline] = useState(false);
   const [from, setFrom] = useState(initial.from),
     [to, setTo] = useState(initial.to),
     [date, setDate] = useState(initial.date);
   const [cities, setCities] = useState<{ name: string }[]>([]);
   useEffect(() => {
+    let live = true;
     api<{ cities: { name: string }[] }>("/cities")
-      .then((d) => setCities(d.cities))
-      .catch(() => setCities([]));
-  }, [api]);
+      .then((d) => {
+        if (live) {
+          setCities(d.cities);
+          setOffline(false);
+        }
+      })
+      .catch(() => {
+        if (live) setOffline(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [api, attempt]);
+  const names = cities.map((c) => c.name);
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const resolve = (s: string) =>
+      names.find((n) => n.toLowerCase() === s.trim().toLowerCase()) ?? s.trim();
+    const start = resolve(from),
+      end = resolve(to);
+    if (
+      !start ||
+      !end ||
+      (names.length && (!names.includes(start) || !names.includes(end)))
+    )
+      return setError(
+        "Select your departure and destination from the city list.",
+      );
+    if (start.toLowerCase() === end.toLowerCase())
+      return setError("Choose two different cities.");
+    setError("");
+    const href = "/?" + new URLSearchParams({ from: start, to: end, date });
+    if (window.location.pathname + window.location.search === href) {
+      document.getElementById("results")?.scrollIntoView();
+      return;
+    }
+    startTransition(() => router.push(href));
+  }
   return (
-    <form className="finder" action="/" method="get">
-      <datalist id="cities">
-        {cities.map((c) => (
-          <option key={c.name} value={c.name} />
-        ))}
-      </datalist>
-      <label className="place">
-        <CircleDot />
-        <span>
-          From
-          <input
-            autoComplete="off"
-            list="cities"
-            name="from"
-            required
-            placeholder="Leaving from"
-            value={from}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </span>
-      </label>
-      <button
-        className="swap"
-        aria-label="Swap cities"
-        type="button"
-        onClick={() => {
-          setFrom(to);
-          setTo(from);
-        }}
+    <section className="search-wrap" aria-label="Search for buses">
+      <form
+        className="finder"
+        action="/"
+        method="get"
+        onSubmit={submit}
+        onChange={() => setError("")}
       >
-        <ArrowLeftRight size={18} />
-      </button>
-      <label className="place destination">
-        <MapPin />
-        <span>
-          To
-          <input
-            autoComplete="off"
-            list="cities"
-            name="to"
-            required
-            placeholder="Going to"
-            value={to}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setTo(e.target.value)}
-          />
-        </span>
-      </label>
-      <div className="when">
-        <label>
-          <CalendarDays />
-          <span>
-            Departure
-            <input
-              type="date"
-              name="date"
-              min={today}
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </span>
-        </label>
-        <div className="quick">
-          {[today, tomorrow].map((d, i) => (
-            <button
-              type="button"
-              aria-pressed={d === date}
-              key={i}
-              onClick={() => setDate(d)}
-            >
-              {i ? "Tomorrow" : "Today"}
-            </button>
-          ))}
+        <CityField label="From" cities={names} value={from} change={setFrom} />
+        <button
+          className="swap"
+          type="button"
+          aria-label="Swap cities"
+          onClick={() => {
+            setFrom(to);
+            setTo(from);
+            setError("");
+          }}
+        >
+          <ArrowLeftRight size={18} />
+        </button>
+        <CityField label="To" cities={names} value={to} change={setTo} />
+        <div className="when">
+          <label>
+            <CalendarDays />
+            <span>
+              Departure
+              <strong>
+                {date
+                  ? new Date(date + "T00:00:00Z").toLocaleDateString("en-IN", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                      timeZone: "UTC",
+                    })
+                  : "Select date"}
+              </strong>
+              <input
+                type="date"
+                aria-label="Departure date"
+                min={today}
+                name="date"
+                required
+                value={date}
+                onClick={(e) => {
+                  if (e.currentTarget.showPicker)
+                    try {
+                      e.currentTarget.showPicker();
+                    } catch {
+                      /* Native date input remains available. */
+                    }
+                }}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </span>
+          </label>
+          <div className="quick">
+            {[today, tomorrow].map((d, i) => (
+              <button
+                type="button"
+                key={i}
+                aria-pressed={date === d}
+                onClick={() => setDate(d)}
+              >
+                {i ? "Tomorrow" : "Today"}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-      <button className="find" disabled={!date}>
-        <Search size={19} />
-        Find buses
-      </button>
-    </form>
+        <button
+          className="find"
+          disabled={!date || pending}
+          aria-busy={pending}
+        >
+          {pending ? (
+            <>
+              <Spinner />
+              Searching…
+            </>
+          ) : (
+            <>
+              <Search size={20} />
+              Find buses
+            </>
+          )}
+        </button>
+      </form>
+      {error && (
+        <p className="error" role="alert">
+          <CircleAlert size={17} />
+          {error}
+        </p>
+      )}
+      {offline && (
+        <p className="error" role="alert">
+          City list unavailable.{" "}
+          <button
+            className="link"
+            onClick={() => {
+              setOffline(false);
+              retry((a) => a + 1);
+            }}
+          >
+            Retry
+          </button>
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -156,6 +363,10 @@ function Deals() {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(code);
+      window.setTimeout(
+        () => setCopied((current) => (current === code ? "" : current)),
+        2200,
+      );
       setHint("");
     } catch {
       setHint("Select " + code + " under Offers at checkout.");
@@ -165,7 +376,7 @@ function Deals() {
     <section id="offers" className="block">
       <div className="section-top">
         <h2>Bus ticket offers</h2>
-        <span>One code per demo booking</span>
+        <span>One code per booking</span>
       </div>
       <Load<{ offers: Offer[] }> publicData path="/offers">
         {({ offers }) => (
@@ -174,8 +385,8 @@ function Deals() {
               const Icon = [TicketPercent, UsersRound, Wallet][i % 3];
               return (
                 <article className="deal" key={o.code}>
-                  <div className="stamp">
-                    <Icon size={31} strokeWidth={1.7} />
+                  <div className="stamp" aria-hidden="true">
+                    <Icon size={50} strokeWidth={1.65} />
                   </div>
                   <div>
                     <strong>{o.title}</strong>
@@ -241,7 +452,9 @@ function Explore({ tomorrow }: { tomorrow: string }) {
       <section className="block" id="routes">
         <div className="section-top">
           <h2>Routes for tomorrow</h2>
-          <span>Starting fares · IST</span>
+          <span>
+            <Compass size={16} /> Explore by destination
+          </span>
         </div>
         {tomorrow && (
           <Load<{ routes: (Route & { count: number; fare: number })[] }>
@@ -260,7 +473,28 @@ function Explore({ tomorrow }: { tomorrow: string }) {
                   <div className="routes">
                     {routes.slice(0, all ? routes.length : 6).map((r) => (
                       <Link prefetch={false} key={url(r)} href={url(r)}>
-                        <div>
+                        <div className="postcard" aria-hidden="true">
+                          <span
+                            style={
+                              landmarks.includes(r.to)
+                                ? {
+                                    backgroundPosition:
+                                      (landmarks.indexOf(r.to) % 2
+                                        ? "100%"
+                                        : "0%") +
+                                      " " +
+                                      Math.floor(landmarks.indexOf(r.to) / 2) *
+                                        25 +
+                                      "%",
+                                  }
+                                : {
+                                    backgroundImage: "url(/journey.png)",
+                                    backgroundSize: "cover",
+                                  }
+                            }
+                          />
+                        </div>
+                        <div className="route-description">
                           <b>
                             {r.from} <ArrowRight size={15} /> {r.to}
                           </b>
@@ -269,7 +503,7 @@ function Explore({ tomorrow }: { tomorrow: string }) {
                             {money(r.fare)}
                           </small>
                         </div>
-                        <ArrowRight />
+                        <ArrowRight className="route-arrow" />
                       </Link>
                     ))}
                   </div>
@@ -278,6 +512,10 @@ function Explore({ tomorrow }: { tomorrow: string }) {
                       {all
                         ? "Show fewer routes"
                         : "See all " + routes.length + " routes"}
+                      <ChevronDown
+                        style={{ transform: all ? "rotate(180deg)" : "" }}
+                        size={17}
+                      />
                     </button>
                   )}
                 </>
@@ -374,11 +612,25 @@ function HomeContent({
           <div className="container">
             <div className="headline">
               <h1>
-                Your journey,
-                <br />
-                <em>made easy.</em>
+                Where to{" "}
+                <em>
+                  next?
+                  <svg
+                    viewBox="0 0 195 18"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 14Q78 -2 190 9"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </em>
               </h1>
-              <p>Compare fares, pick your seat and book a bus.</p>
+              <p>Compare fares, choose your seat and book your bus.</p>
             </div>
           </div>
         </section>
@@ -398,9 +650,12 @@ function HomeContent({
       </div>
       <footer>
         <Link prefetch={false} className="brand" href="/">
-          <BusFront /> BusEase
+          <Wordmark />
         </Link>
         <span>Demo bookings · No real payments</span>
+        <Link href="/bookings" prefetch={false}>
+          My bookings
+        </Link>
         <Link prefetch={false} href="/#help">
           Booking help
         </Link>

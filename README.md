@@ -22,7 +22,15 @@ The db:local command starts the project-owned PostgreSQL cluster, applies migrat
 | Operator | http://localhost:5174 | Apply as an operator. After admin approval, refresh your status, add a bus and schedule a trip |
 | API | http://localhost:4000/health | Process liveness |
 
-Sessions share a cookie across localhost ports. Use different browser profiles for simultaneous roles or sign out when switching. Stop the apps with Ctrl+C and run `npm.cmd run db:stop` to stop the private database. Data persists between runs.
+You can keep all three apps open in the same browser. Sign in with a different account for each role. Each email belongs to one account. Signing out of one app leaves the other two signed in. After upgrading from the shared session, sign in once in each app.
+
+Stop the apps with Ctrl+C and run `npm.cmd run db:stop` to stop the private database. Data persists between runs.
+
+## Staff workspaces
+
+**Overview** shows upcoming departures in Indian Standard Time. Select a day on the chart to narrow the list below it. Select a departure to open the passenger manifest. Administrators can open pending applications and confirmed bookings directly from their counts.
+
+In **Trips**, choose **Schedule again** to reuse a bus, route, duration and fare. BusEase suggests the next available date at the same departure time. Review the details and select **Save** to create the trip. Close the draft to discard it.
 
 ## Demo schedule and offers
 
@@ -103,10 +111,10 @@ Builds, unit tests, database tests and Chrome walkthroughs ran on 29 December 20
 | Check | Result |
 |---|---|
 | Production builds and customer ESLint | Passed |
-| API unit tests | 4 of 4 passed |
+| API unit tests | 5 of 5 passed |
 | [Assistant database tests](services/api/test/assistant.mjs) | 7 of 7 passed |
-| API integration tests | 6 of 6 passed, including approval, fleet isolation and trip refunds |
-| Chrome walkthroughs | 4 of 4 passed, covering chat, customer checkout and refunds, admin review and the operator workflow |
+| API integration tests | 7 of 7 passed, including separate sessions, approval, fleet isolation and trip refunds |
+| Chrome walkthroughs | 5 of 5 passed, including independent sign-in, reload and logout for all three roles in one browser profile |
 | [Live Gemini evaluation](services/api/test/evaluate.mjs) | **Unscored.** The key was unavailable. The command stopped before calling Google. Zero of eight prompts ran. |
 
 A fresh test database had 308 seeded departures. For tomorrow’s Bengaluru to Hyderabad route, the search found six matches starting at ₹699. An AC sleeper for two came to ₹2,598 before offers. A live hold reduced availability from 24 to 23 seats. Expiry restored it to 24 and a confirmed booking reduced it to 23. The test also verified a ₹50 seat surcharge, rejection of a fabricated citation and isolation between sessions. These checks exercise database behavior independently of model accuracy.

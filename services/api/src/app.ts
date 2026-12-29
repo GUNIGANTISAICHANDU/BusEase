@@ -2,9 +2,9 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
 import jwt from "@fastify/jwt";
-import { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient, type Role } from "@prisma/client";
 import { ZodError } from "zod";
-import { HttpError } from "./common.js";
+import { HttpError, sessionCookies } from "./common.js";
 import { catalog } from "./catalog.js";
 import { bookings } from "./bookings.js";
 import { authentication } from "./auth.js";
@@ -23,28 +23,44 @@ export async function buildApp(client?: PrismaClient, logger = true) {
       "Set JWT_SECRET to a private, randomly generated secret of at least 32 characters.",
     );
   }
+  const portals = new Map<string, Role>([
+    [process.env.CUSTOMER_ORIGIN ?? "http://localhost:3000", "CUSTOMER"],
+    [process.env.ADMIN_ORIGIN ?? "http://localhost:5173", "ADMIN"],
+    [process.env.OPERATOR_ORIGIN ?? "http://localhost:5174", "OPERATOR"],
+  ]);
+  if (portals.size !== 3)
+    throw new Error("Configure distinct customer, admin and operator origins.");
   const db = client ?? new PrismaClient();
-  const origins = [
-    process.env.CUSTOMER_ORIGIN ?? "http://localhost:3000",
-    process.env.ADMIN_ORIGIN ?? "http://localhost:5173",
-    process.env.OPERATOR_ORIGIN ?? "http://localhost:5174",
-  ];
   const app = Fastify({ logger, bodyLimit: 32768 });
-  await app.register(cors, { origin: origins, credentials: true });
+  app.decorateRequest("portal", "CUSTOMER");
+  await app.register(cors, { origin: [...portals.keys()], credentials: true });
   await app.register(cookie);
   await app.register(jwt, {
     secret,
-    cookie: { cookieName: "busease", signed: false },
+    verify: {
+      extractToken: (req) => req.cookies[sessionCookies[req.portal]],
+    },
     sign: { expiresIn: "8h" },
   });
   app.addHook("onRequest", async (req, reply) => {
     reply.header("Cache-Control", "no-store");
-    if (
-      req.method === "POST" &&
-      req.headers.origin &&
-      !origins.includes(req.headers.origin)
-    ) {
-      throw new HttpError(403, "Origin denied.");
+    // Browser requests must use their own portal, even when all cookies arrive.
+    const origin = req.headers.origin;
+    const requested = req.headers["x-busease-portal"];
+    if (origin !== undefined) {
+      const portal = portals.get(origin);
+      if (!portal || (requested !== undefined && requested !== portal))
+        throw new HttpError(403, "Origin denied.");
+      req.portal = portal;
+    } else if (requested !== undefined) {
+      // Same-origin GETs and non-browser clients can omit Origin.
+      if (
+        requested !== "CUSTOMER" &&
+        requested !== "ADMIN" &&
+        requested !== "OPERATOR"
+      )
+        throw new HttpError(400, "Unknown portal.");
+      req.portal = requested;
     }
   });
   app.addHook("onClose", async () => db.$disconnect());

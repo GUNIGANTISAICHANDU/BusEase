@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { savings, type Offer } from "../../offers";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Armchair, ArrowLeft } from "lucide-react";
+import { Armchair, ArrowLeft, ArrowDown, Check, Clock3 } from "lucide-react";
 import {
   Access,
   dateTime,
@@ -13,6 +13,7 @@ import {
   useSession,
 } from "../../session";
 
+import { Spinner } from "../../../../../../shared/identity";
 type Seat = {
   id: string;
   label: string;
@@ -44,6 +45,18 @@ export default function TripPage() {
       <Link prefetch={false} className="back" href={back}>
         <ArrowLeft size={15} /> Back to search
       </Link>
+      <ol className="steps" aria-label="Booking progress">
+        <li className="done">
+          <Check size={15} />
+          Find a bus
+        </li>
+        <li aria-current="step">
+          <span>2</span>Seats & details
+        </li>
+        <li>
+          <span>3</span>Review
+        </li>
+      </ol>
       <Load<Data> publicData path={"/buses/trips/" + id}>
         {(data, reload) => <Journey {...data} reload={reload} />}
       </Load>
@@ -52,6 +65,17 @@ export default function TripPage() {
 }
 function Journey({ trip, seats, reload }: Data & { reload: () => void }) {
   const [selected, setSelected] = useState<string[]>([]);
+  const [atCheckout, setAtCheckout] = useState(false);
+  useEffect(() => {
+    const panel = document.getElementById("traveller");
+    if (!panel || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setAtCheckout(entry.isIntersecting),
+      { rootMargin: "0px 0px -90px" },
+    );
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, []);
   function toggle(s: Seat) {
     if (s.status !== "AVAILABLE") return;
     setSelected((cur) =>
@@ -127,27 +151,50 @@ function Journey({ trip, seats, reload }: Data & { reload: () => void }) {
                   key={s.id}
                   onClick={() => toggle(s)}
                   aria-pressed={selected.includes(s.label)}
-                  disabled={s.status !== "AVAILABLE"}
+                  disabled={
+                    s.status !== "AVAILABLE" ||
+                    (selected.length >= 6 && !selected.includes(s.label))
+                  }
                   className={`seat ${selected.includes(s.label) ? "selected" : ""} ${s.status !== "AVAILABLE" ? "unavailable" : ""}`}
                   title={`${s.label} · ₹${s.fare}`}
                   aria-label={`Seat ${s.label}, ${selected.includes(s.label) ? "selected" : s.status.toLowerCase()}`}
                 >
-                  <Armchair size={17} />
+                  {selected.includes(s.label) ? (
+                    <Check size={17} />
+                  ) : (
+                    <Armchair size={17} />
+                  )}
                   <small>{s.label}</small>
                 </button>
               ))}
             </div>
           </div>
         </section>
-        <Access role="CUSTOMER">
-          <Checkout
-            tripId={trip.id}
-            stops={trip.stops}
-            seatLabels={selected}
-            total={total}
-            reload={reload}
-          />
-        </Access>
+        <div className="checkout-side" id="traveller">
+          {selected.length > 0 && (
+            <div className="picked-summary" aria-live="polite">
+              <span>Seats {selected.join(", ")}</span>
+              <b>{money(total)}</b>
+            </div>
+          )}
+          <Access role="CUSTOMER">
+            <Checkout
+              tripId={trip.id}
+              stops={trip.stops}
+              seatLabels={selected}
+              total={total}
+              reload={reload}
+            />
+          </Access>
+        </div>
+        {!!selected.length && !atCheckout && (
+          <a href="#traveller" className="jump-checkout">
+            {selected.length} selected · {money(total)}{" "}
+            <span>
+              Continue <ArrowDown size={16} />
+            </span>
+          </a>
+        )}
       </div>
     </>
   );
@@ -266,11 +313,18 @@ function Checkout({
         <b>{money(total - discount)}</b>
       </div>
       <button className="search-button" disabled={busy || !seatLabels.length}>
-        {busy ? "Holding seats…" : "Hold seats and review →"}
+        {busy ? (
+          <>
+            <Spinner />
+            Holding seats…
+          </>
+        ) : (
+          "Hold seats and review →"
+        )}
       </button>
       <p>
-        Seats are held for up to 10 minutes. Confirm on the next screen. No
-        payment is collected.
+        <Clock3 size={15} /> Seats are held for up to 10 minutes. Confirm on the
+        next screen. No payment is collected.
       </p>
       {error && (
         <p className="error" role="alert">

@@ -351,7 +351,12 @@ function Chat({ customer }: { customer: boolean }) {
             </div>
           )}
           {busy && (
-            <p role="status">
+            <p role="status" className="thinking">
+              <span aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
               {pending ? "Checking BusEase…" : "Loading conversation…"}
             </p>
           )}

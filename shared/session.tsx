@@ -8,6 +8,21 @@ import {
   type ReactNode,
 } from "react";
 
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  Mail,
+  UserRound,
+  Building2,
+  AlertCircle,
+  RefreshCw,
+  Clock3,
+  CircleX,
+} from "lucide-react";
+import { Pending, Spinner } from "./identity";
+
 export type Role = "ADMIN" | "OPERATOR" | "CUSTOMER";
 type User = {
   id: string;
@@ -38,13 +53,19 @@ export const dateTime = (date: string) =>
   }) + " IST";
 export const money = (amount: number) => "₹" + amount.toLocaleString("en-IN");
 export const message = (err: unknown) =>
-  err instanceof Error ? err.message : "Please try again.";
+  err instanceof TypeError && /fetch|network/i.test(err.message)
+    ? "Connection interrupted. Try again in a moment."
+    : err instanceof Error
+      ? err.message
+      : "Please try again.";
 
 export function SessionProvider({
   base,
+  portal,
   children,
 }: {
   base: string;
+  portal: Role;
   children: ReactNode;
 }) {
   const [user, setUser] = useState<User | null>(null);
@@ -55,13 +76,11 @@ export function SessionProvider({
       const res = await fetch(base + path, {
         credentials: "include",
         cache: "no-store",
-        ...(body
-          ? {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(body),
-            }
-          : {}),
+        headers: {
+          "X-BusEase-Portal": portal,
+          ...(body && { "Content-Type": "application/json" }),
+        },
+        ...(body && { method: "POST", body: JSON.stringify(body) }),
       });
       const result = await res.json();
       if (res.status === 401) {
@@ -71,18 +90,19 @@ export function SessionProvider({
       if (!res.ok) throw new Error(result.message || "Request failed.");
       return result as T;
     },
-    [base],
+    [base, portal],
   );
   const refresh = useCallback(async () => {
     try {
-      setUser((await api<{ user: User | null }>("/auth/me")).user);
+      const { user } = await api<{ user: User | null }>("/auth/me");
+      setUser(user?.role === portal ? user : null);
       setError("");
     } catch {
       setError("Could not reach the BusEase API.");
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, portal]);
   useEffect(() => {
     void refresh();
     window.addEventListener("focus", refresh);
@@ -91,6 +111,11 @@ export function SessionProvider({
   async function signOut() {
     try {
       await api("/auth/logout", {});
+      if (portal !== "CUSTOMER") {
+        window.history.replaceState(null, "", window.location.pathname);
+        document.title =
+          portal === "ADMIN" ? "BusEase Admin" : "BusEase Operator";
+      }
       setUser(null);
       setError("");
     } catch {
@@ -122,10 +147,12 @@ export function Access({
   children: ReactNode;
 }) {
   const { api, user, loading, signIn, signOut, refresh } = useSession();
+  const [revealed, setRevealed] = useState(false);
   const [register, setRegister] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  if (loading) return <p role="status">Checking session…</p>;
+  if (loading)
+    return <Pending layout="session" label="Checking your session…" />;
   if (user) {
     if (user.role !== role)
       return (
@@ -142,11 +169,21 @@ export function Access({
       );
     if (role === "OPERATOR" && user.operator?.status !== "APPROVED")
       return (
-        <section className="auth-box">
+        <section className="auth-box review-status">
+          {user.operator?.status === "PENDING" ? (
+            <Clock3 size={34} />
+          ) : (
+            <CircleX size={34} />
+          )}
           <span className="kicker">Operator application</span>
           <h2>{user.operator?.name}</h2>
           <p>
             Application status · <b>{user.operator?.status}</b>
+          </p>
+          <p>
+            {user.operator?.status === "PENDING"
+              ? "Your application is with the administrator. Refresh after approval to manage your fleet."
+              : "This application was declined. Contact the administrator for details."}
           </p>
           <button className="primary" onClick={refresh}>
             Refresh status
@@ -169,7 +206,10 @@ export function Access({
         : "register"
       : "login";
     try {
-      signIn((await api<{ user: User }>("/auth/" + path, body)).user);
+      const { user } = await api<{ user: User }>("/auth/" + path, body);
+      if (user.role !== role)
+        throw new Error("Invalid email or password for this portal.");
+      signIn(user);
     } catch (err) {
       setError(message(err));
     } finally {
@@ -177,41 +217,102 @@ export function Access({
     }
   }
   return (
-    <form className="auth-box" onSubmit={submit}>
+    <form
+      className="auth-box"
+      onSubmit={submit}
+      aria-busy={busy}
+      key={String(register)}
+    >
       <span className="kicker">{role} ACCOUNT</span>
       <h2>
         {register
           ? role === "CUSTOMER"
             ? "Create an account"
             : "Apply as an operator"
-          : "Sign in"}
+          : role === "ADMIN"
+            ? "Admin sign in"
+            : role === "OPERATOR"
+              ? "Operator sign in"
+              : "Sign in"}
       </h2>
+      <p className="auth-hint">
+        {register
+          ? role === "OPERATOR"
+            ? "Submit your company for admin approval."
+            : "Save your bookings and manage your tickets."
+          : role === "ADMIN"
+            ? "Review applications, schedules and bookings."
+            : role === "OPERATOR"
+              ? "Access your fleet, trips and passenger lists."
+              : "Manage your journeys and book seats with your customer account."}
+      </p>
       {register && (
         <label>
           Full name
-          <input name="name" autoComplete="name" minLength={2} required />
+          <span className="input-with-icon">
+            <UserRound />
+            <input
+              name="name"
+              placeholder="Your name"
+              autoComplete="name"
+              minLength={2}
+              required
+            />
+          </span>
         </label>
       )}
       {register && role === "OPERATOR" && (
         <label>
           Company name
-          <input name="company" minLength={2} required />
+          <span className="input-with-icon">
+            <Building2 />
+            <input
+              name="company"
+              placeholder="Your bus company"
+              minLength={2}
+              required
+            />
+          </span>
         </label>
       )}
       <label>
         Email address
-        <input type="email" name="email" required autoComplete="email" />
+        <span className="input-with-icon">
+          <Mail />
+          <input
+            placeholder="you@example.com"
+            type="email"
+            name="email"
+            required
+            autoComplete={`section-${role.toLowerCase()} username`}
+          />
+        </span>
       </label>
-      <label>
-        Password
-        <input
-          name="password"
-          type="password"
-          required
-          minLength={10}
-          autoComplete={register ? "new-password" : "current-password"}
-        />
-      </label>
+      <div className="secret-field">
+        <label htmlFor={"password-" + role}>Password</label>
+        <span className="input-with-icon">
+          <LockKeyhole />
+          <input
+            id={"password-" + role}
+            placeholder={
+              register ? "At least 10 characters" : "Enter your password"
+            }
+            name="password"
+            type={revealed ? "text" : "password"}
+            required
+            minLength={10}
+            autoComplete={`section-${role.toLowerCase()} ${register ? "new-password" : "current-password"}`}
+          />
+          <button
+            className="reveal"
+            type="button"
+            aria-label={revealed ? "Hide password" : "Show password"}
+            onClick={() => setRevealed((v) => !v)}
+          >
+            {revealed ? <EyeOff /> : <Eye />}
+          </button>
+        </span>
+      </div>
       {register && (
         <small>Use at least 10 characters and at most 72 bytes.</small>
       )}
@@ -221,6 +322,7 @@ export function Access({
         </p>
       )}
       <button className="primary" disabled={busy}>
+        {busy && <Spinner />}
         {busy
           ? "Please wait…"
           : register
@@ -228,6 +330,7 @@ export function Access({
               ? "Submit application"
               : "Create account"
             : "Sign in"}
+        {!busy && <ArrowRight size={18} aria-hidden="true" />}
       </button>
       {role !== "ADMIN" && (
         <button
@@ -235,6 +338,7 @@ export function Access({
           type="button"
           disabled={busy}
           onClick={() => {
+            setRevealed(false);
             setRegister(!register);
             setError("");
           }}
@@ -281,12 +385,24 @@ export function Load<T>({
     };
   }, [api, path, key]);
   const reload = () => setVersion((v) => v + 1);
-  if (state?.key !== key) return <p role="status">Loading…</p>;
+  if (state?.key !== key)
+    return (
+      <Pending
+        layout={
+          path === "/offers" || path.startsWith("/buses/routes")
+            ? "cards"
+            : "list"
+        }
+        label={path.startsWith("/buses/search") ? "Finding buses…" : "Loading…"}
+      />
+    );
   if (state.error)
     return (
       <p className="notice" role="alert">
+        <AlertCircle size={18} />
         {state.error}{" "}
         <button className="link" onClick={reload}>
+          <RefreshCw size={14} />
           Retry
         </button>
       </p>

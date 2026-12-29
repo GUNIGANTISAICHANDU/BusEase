@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Clock3,
   SlidersHorizontal,
+  RefreshCw,
+  BusFront,
 } from "lucide-react";
 import { Load, money } from "./session";
 
@@ -117,6 +119,7 @@ function Choices({
   const [slot, setSlot] = useState("");
   const [sort, setSort] = useState("departure");
   const [available, setAvailable] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [operator, setOperator] = useState("");
   function clear() {
     setBudget(max);
@@ -126,6 +129,12 @@ function Choices({
     setOperator("");
     setAvailable(false);
   }
+  const count = [type, ac, slot, operator, available, budget < max].filter(
+    Boolean,
+  ).length;
+  const cheapest = Math.min(
+    ...list.filter((t) => t.seatsLeft > 0).map((t) => t.fare),
+  );
   const shown = list.filter(
     (t) =>
       t.fare <= budget &&
@@ -146,7 +155,16 @@ function Choices({
   );
   return (
     <>
-      <div className="filters">
+      <button
+        className="filter-toggle"
+        aria-expanded={expanded}
+        aria-controls="trip-filters"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <SlidersHorizontal size={17} />
+        Filters{count > 0 ? " (" + count + ")" : ""}
+      </button>
+      <div id="trip-filters" className={"filters" + (expanded ? " open" : "")}>
         <SlidersHorizontal size={18} />
         <select
           aria-label="Seat type"
@@ -213,7 +231,7 @@ function Choices({
           {shown.length} of {list.length} buses · IST
         </span>
         <button className="link" onClick={refresh}>
-          Refresh
+          <RefreshCw size={14} /> Refresh
         </button>
         <select
           aria-label="Sort buses"
@@ -244,6 +262,9 @@ function Choices({
           <article key={t.id} className="ride">
             <div className="ride-main">
               <div className="vehicle">
+                <span className="vehicle-icon">
+                  <BusFront size={20} />
+                </span>
                 <h3>{t.operator.name}</h3>
                 <small>{t.bus.model}</small>
               </div>
@@ -265,8 +286,13 @@ function Choices({
                 </div>
               </div>
               <div className="fare">
+                {t.fare === cheapest && list.length > 1 && t.seatsLeft > 0 && (
+                  <span className="best">Lowest fare</span>
+                )}
                 <strong>{money(t.fare)}</strong>
-                <small>{t.seatsLeft} seats left</small>
+                <small className={t.seatsLeft < 6 ? "few" : ""}>
+                  {t.seatsLeft} seats left
+                </small>
               </div>
               {t.seatsLeft ? (
                 <Link

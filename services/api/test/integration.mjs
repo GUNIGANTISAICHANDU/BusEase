@@ -13,13 +13,13 @@ test("isolated BusEase API", async (t) => {
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
   assert.equal((await (await fetch(address + "/health")).json()).status, "ok");
   const password = randomBytes(20).toString("hex");
-  function client() {
-    let cookie = "";
+  function client(portal = "CUSTOMER", cookies = new Map()) {
     return async (url, payload, status = 200) => {
+      const cookie = [...cookies].map(([k, v]) => k + "=" + v).join("; ");
       const res = await app.inject({
         url,
         method: payload ? "POST" : "GET",
-        headers: { cookie },
+        headers: { cookie, "x-busease-portal": portal },
         payload,
       });
       assert.equal(
@@ -27,19 +27,21 @@ test("isolated BusEase API", async (t) => {
         status,
         url + " " + res.statusCode + " " + res.json().message,
       );
-      if (res.cookies.length) {
-        const session = res.cookies[0];
+      if (status >= 400) assert.equal(res.cookies.length, 0);
+      for (const session of res.cookies) {
         assert.ok(session.httpOnly);
         assert.equal(session.sameSite, "Lax");
-        cookie = "busease=" + session.value;
+        assert.equal(session.name, "busease_" + portal.toLowerCase());
+        if (session.value) cookies.set(session.name, session.value);
+        else cookies.delete(session.name);
       }
       assert.ok(!res.body.includes("passwordHash"));
       return res.json();
     };
   }
-  const admin = client(),
-    op = client(),
-    other = client(),
+  const admin = client("ADMIN"),
+    op = client("OPERATOR"),
+    other = client("OPERATOR"),
     alice = client(),
     bob = client();
   const profile = (name) => ({ email: name + "@example.org", name, password });
@@ -96,7 +98,7 @@ test("isolated BusEase API", async (t) => {
         );
       }
       assert.equal((await admin("/admin/overview")).customers, 2);
-      const rejected = client();
+      const rejected = client("OPERATOR");
       const { user } = await rejected(
         "/auth/operator-application",
         { ...profile("Third"), company: "Third Tours" },
@@ -111,6 +113,57 @@ test("isolated BusEase API", async (t) => {
         { status: "APPROVED" },
         404,
       );
+    },
+  );
+
+  await t.test(
+    "one browser keeps three independent portal sessions",
+    async () => {
+      const cookies = new Map();
+      const credentials = {
+        ADMIN: {
+          email: process.env.ADMIN_EMAIL,
+          password: process.env.ADMIN_PASSWORD,
+        },
+        CUSTOMER: { email: "alice@example.org", password },
+        OPERATOR: { email: "first@example.org", password },
+      };
+      const roles = Object.keys(credentials);
+      for (const role of roles) {
+        const { user } = await client(role, cookies)(
+          "/auth/login",
+          credentials[role],
+        );
+        assert.equal(user.role, role);
+      }
+      assert.equal(cookies.size, 3);
+      for (const role of roles) {
+        const send = client(role, cookies);
+        for (const otherRole of roles.filter((r) => r !== role))
+          await send("/auth/login", credentials[otherRole], 401);
+        assert.equal(
+          (await send("/auth/me")).user.email,
+          credentials[role].email,
+        );
+      }
+      const customer = client("CUSTOMER", cookies);
+      await customer("/admin/bookings", undefined, 403);
+      await customer("/operator/trips", undefined, 403);
+      await client("ADMIN", cookies)("/bookings", undefined, 403);
+      await client("OPERATOR", cookies)("/assistant", undefined, 403);
+      for (const role of roles) {
+        await client(role, cookies)("/auth/logout", {});
+        for (const current of roles) {
+          const active = cookies.has("busease_" + current.toLowerCase());
+          const result = await client(current, cookies)(
+            "/auth/me",
+            undefined,
+            active ? 200 : 401,
+          );
+          if (active) assert.equal(result.user.role, current);
+        }
+      }
+      assert.equal(cookies.size, 0);
     },
   );
 

@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { PrismaClient, Prisma } from "@prisma/client";
 import { z } from "zod";
-import { account, HttpError } from "../common.js";
+import { account, HttpError, sessionCookies } from "../common.js";
 import {
   fresh,
   memory,
@@ -49,7 +49,8 @@ export function assistant(
     clearInterval(cleanup);
   });
   async function identity(req: FastifyRequest, reply: FastifyReply) {
-    const customer = req.cookies.busease
+    if (req.portal !== "CUSTOMER") throw new HttpError(403, "Access denied.");
+    const customer = req.cookies[sessionCookies.CUSTOMER]
       ? await account(req, db, "CUSTOMER").catch((error) => {
           if (error instanceof HttpError && error.status === 401) return null;
           throw error;

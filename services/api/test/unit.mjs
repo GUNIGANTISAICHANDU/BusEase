@@ -37,8 +37,12 @@ test("guards and validation run before queries", async (t) => {
     "/bookings",
   ]) {
     assert.equal(
-      (await app.inject({ url, headers: { cookie: "busease=invalid" } }))
-        .statusCode,
+      (
+        await app.inject({
+          url,
+          headers: { cookie: "busease_customer=invalid" },
+        })
+      ).statusCode,
       401,
     );
   }
@@ -65,4 +69,53 @@ test("guards and validation run before queries", async (t) => {
     400,
   );
   assert.equal((await post("/demo/bookings", {})).statusCode, 401);
+});
+
+test("portal selection cannot override the browser origin or token audience", async (t) => {
+  process.env.JWT_SECRET = randomBytes(48).toString("hex");
+  const app = await buildApp(undefined, false);
+  t.after(() => app.close());
+  await app.ready();
+  const origin = process.env.CUSTOMER_ORIGIN ?? "http://localhost:3000";
+  const adminToken = app.jwt.sign({ sub: "admin", aud: "ADMIN" });
+  const legacy = app.jwt.sign({ sub: "old" });
+  for (const cookie of [
+    "busease_admin=" + adminToken,
+    "busease_customer=" + adminToken,
+    "busease_customer=" + legacy,
+    "busease=" + legacy,
+  ]) {
+    const res = await app.inject({
+      url: "/auth/me",
+      headers: { origin, cookie },
+    });
+    assert.equal(res.statusCode, 401);
+  }
+  for (const url of [
+    "/auth/logout",
+    "/auth/login",
+    "/auth/operator-application",
+  ]) {
+    const res = await app.inject({
+      method: "POST",
+      url,
+      payload: {},
+      headers: { origin, "x-busease-portal": "ADMIN" },
+    });
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.cookies.length, 0);
+  }
+  for (const [portal, url] of [
+    ["ADMIN", "/auth/register"],
+    ["OPERATOR", "/auth/register"],
+    ["CUSTOMER", "/auth/operator-application"],
+  ]) {
+    const res = await app.inject({
+      method: "POST",
+      url,
+      payload: {},
+      headers: { "x-busease-portal": portal },
+    });
+    assert.equal(res.statusCode, 403);
+  }
 });

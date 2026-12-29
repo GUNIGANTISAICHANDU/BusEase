@@ -1,6 +1,12 @@
 # BusEase HTTP API
 
-Default base URL is `http://localhost:4000`. Send JSON on POST and use browser `credentials: "include"`. This API uses a single httpOnly cookie named `busease`. Separate browser profiles allow multiple roles to work side by side. A successful sign-in replaces the current session in that browser.
+Default base URL is `http://localhost:4000`. Send JSON on POST and use browser `credentials: "include"`. Each app sends an `X-BusEase-Portal` header matching its configured origin. The API rejects mismatches. Clients without an Origin header can select a portal with this header. With neither header, requests use the customer portal.
+
+| Portal header | Default origin | HttpOnly cookie |
+|---|---|---|
+| CUSTOMER | http://localhost:3000 | `busease_customer` |
+| ADMIN | http://localhost:5173 | `busease_admin` |
+| OPERATOR | http://localhost:5174 | `busease_operator` |
 
 Responses use JSON. A failed request returns a `message`. Expect 400 for validation errors, 401 when signed out, 403 for denied roles/origins, 404 for missing or out-of-scope records, 409 for conflicts and 429 for throttled account requests.
 
@@ -14,11 +20,11 @@ Responses use JSON. A failed request returns a `message`. Expect 400 for validat
 | GET /buses/routes?date=YYYY-MM-DD | Scheduled routes on the IST day with service counts and starting fares |
 | GET /buses/search?from=Bengaluru&to=Hyderabad&date=YYYY-MM-DD | Upcoming trips by name or slug and IST date, base fare and available count |
 | GET /buses/trips/:id | Trip, stops and seats with final fare. BOOKED covers live holds and confirmed seats |
-| POST /auth/register | name, email, password. Creates a customer and signs in |
-| POST /auth/operator-application | name, email, password, company. Starts a pending operator session |
-| POST /auth/login | email and password |
-| GET /auth/me | User profile, current role and linked operator status |
-| POST /auth/logout | Empty JSON object. Clears the session cookie |
+| POST /auth/register | Customer site only. Supply name, email and password to register and sign in |
+| POST /auth/operator-application | Operator portal only. Supply name, email, password and company to start a pending operator session |
+| POST /auth/login | Supply email and password. An account from another portal returns 401 and leaves existing sessions intact |
+| GET /auth/me | Current portal's profile, role and linked operator status |
+| POST /auth/logout | Empty JSON object. Clears only the current portal's cookie |
 
 Passwords need 10 or more characters, up to 72 UTF-8 bytes. Public registration rejects extra fields such as role and operatorId.
 

@@ -44,7 +44,7 @@ test("BusEase assistant on isolated PostgreSQL", async (t) => {
       info: () => request("/assistant"),
       request,
       login: (id) => {
-        auth = "busease=" + app.jwt.sign({ sub: id });
+        auth = "busease_customer=" + app.jwt.sign({ sub: id, aud: "CUSTOMER" });
       },
       ask: async (message, personalize = false) =>
         (
