@@ -38,6 +38,8 @@ test("isolated BusEase API", async (t) => {
     };
   }
   const admin = client(),
+    op = client(),
+    other = client(),
     alice = client(),
     bob = client();
   const profile = (name) => ({ email: name + "@example.org", name, password });
@@ -56,24 +58,61 @@ test("isolated BusEase API", async (t) => {
   assert.equal((await alice("/buses/routes?date=" + day)).routes.length, 26);
   assert.equal(await db.trip.count(), 308);
 
-  await t.test("cookie session, logout, admin access", async () => {
-    await admin("/auth/login", {
-      email: process.env.ADMIN_EMAIL,
-      password: process.env.ADMIN_PASSWORD,
-    });
-    await alice("/auth/register", profile("alice"), 201);
-    await bob("/auth/register", profile("bob"), 201);
-    await bob("/auth/logout", {});
-    await bob("/auth/me", undefined, 401);
-    await bob(
-      "/auth/login",
-      { email: profile("bob").email, password: "incorrect-password" },
-      401,
-    );
-    await bob("/auth/login", { email: profile("bob").email, password });
-    await alice("/admin/overview", undefined, 403);
-    assert.equal((await admin("/admin/overview")).customers, 2);
-  });
+  await t.test(
+    "cookie session, logout, pending and approved roles",
+    async () => {
+      await admin("/auth/login", {
+        email: process.env.ADMIN_EMAIL,
+        password: process.env.ADMIN_PASSWORD,
+      });
+      await alice("/auth/register", profile("alice"), 201);
+      await bob("/auth/register", profile("bob"), 201);
+      await bob("/auth/logout", {});
+      await bob("/auth/me", undefined, 401);
+      await bob(
+        "/auth/login",
+        { email: profile("bob").email, password: "incorrect-password" },
+        401,
+      );
+      await bob("/auth/login", { email: profile("bob").email, password });
+      await alice("/admin/overview", undefined, 403);
+      await alice("/operator/trips", undefined, 403);
+      for (const [name, actor] of [
+        ["First", op],
+        ["Second", other],
+      ]) {
+        const { user } = await actor(
+          "/auth/operator-application",
+          { ...profile(name), company: name + " Tours" },
+          201,
+        );
+        await actor("/operator/buses", undefined, 403);
+        await admin("/admin/operators/" + user.operatorId + "/status", {
+          status: "APPROVED",
+        });
+        assert.equal(
+          (await actor("/auth/me")).user.operator.status,
+          "APPROVED",
+        );
+      }
+      assert.equal((await admin("/admin/overview")).customers, 2);
+      const rejected = client();
+      const { user } = await rejected(
+        "/auth/operator-application",
+        { ...profile("Third"), company: "Third Tours" },
+        201,
+      );
+      await admin("/admin/operators/" + user.operatorId + "/status", {
+        status: "REJECTED",
+      });
+      await rejected("/operator/buses", undefined, 403);
+      await admin(
+        "/admin/operators/" + user.operatorId + "/status",
+        { status: "APPROVED" },
+        404,
+      );
+    },
+  );
 
   await t.test(
     "administrator fleet creation and IST departure boundaries",
@@ -235,6 +274,63 @@ test("isolated BusEase API", async (t) => {
         (await alice("/bookings/" + booking.id + "/quote")).refundAmount,
         1053,
       );
+    },
+  );
+  await t.test(
+    "tenant-scoped fleet, trip scheduling, manifests and trip refunds",
+    async () => {
+      const input = {
+        model: "Express",
+        registrationNo: "BE-1234",
+        rows: 4,
+        isAc: true,
+        isSleeper: false,
+      };
+      const { bus } = await op("/operator/buses", input, 201);
+      assert.equal(bus._count.seats, 12);
+      assert.equal((await other("/operator/buses")).buses.length, 0);
+      await other(
+        "/operator/buses",
+        { ...input, operatorId: bus.operatorId },
+        400,
+      );
+      const data = {
+        busId: bus.id,
+        fromCityId: cities[0].id,
+        toCityId: cities[1].id,
+        baseFare: 500,
+        departureAt: new Date(Date.now() + 86400000).toISOString(),
+        arrivalAt: new Date(Date.now() + 100000000).toISOString(),
+      };
+      await other("/operator/trips", data, 404);
+      const { trip } = await op("/operator/trips", data, 201);
+      await admin("/admin/trips", data, 409);
+      const path = "/operator/trips/" + trip.id;
+      await other(path + "/manifest", undefined, 404);
+      await other(path + "/cancel", {}, 404);
+      assert.equal((await other("/operator/trips")).trips.length, 0);
+      const { booking } = await alice(
+        "/demo/bookings",
+        { ...order, tripId: trip.id },
+        201,
+      );
+      await bob(
+        "/bookings/holds",
+        { ...order, tripId: trip.id, seatLabels: ["1B"] },
+        201,
+      );
+      assert.equal((await op(path + "/manifest")).passengers.length, 1);
+      await op("/bookings/" + booking.id, undefined, 403);
+      await op(path + "/cancel", {});
+      assert.equal(
+        (await alice("/bookings/" + booking.id)).booking.refund.amount,
+        500,
+      );
+      assert.equal(
+        await db.seatReservation.count({ where: { tripId: trip.id } }),
+        0,
+      );
+      await alice("/demo/bookings", { ...order, tripId: trip.id }, 404);
     },
   );
 });

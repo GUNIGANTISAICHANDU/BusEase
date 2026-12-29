@@ -1,6 +1,6 @@
 # BusEase
 
-**Your Journey, Made Easy.** A local full-stack bus booking demo with a passenger site, an administration panel and a PostgreSQL API. All charges and refunds are simulated. Use synthetic passenger details.
+**Your Journey, Made Easy.** A local bus booking demo with a passenger site, admin and operator panels, and a PostgreSQL API. All charges and refunds are simulated. Use synthetic passenger details.
 
 ## Start locally
 
@@ -13,12 +13,13 @@ npm.cmd run db:local
 npm.cmd run dev
 ```
 
-The db:local command starts the project-owned PostgreSQL cluster, applies migrations and seeds tomorrow’s Bengaluru → Hyderabad service at 21:30 IST. The dev command starts the API and both apps. Use the localhost addresses below so the browser origins match.
+The db:local command starts the project-owned PostgreSQL cluster, applies migrations and seeds tomorrow’s Bengaluru → Hyderabad service at 21:30 IST. The dev command starts the API and all three apps. With the default API settings, the development sites redirect 127.0.0.1 to localhost so browser sessions work across the apps.
 
 | App | Address | First steps |
 |---|---|---|
 | Customer | http://localhost:3000 | Find buses, select seats, register, hold and confirm. Open My bookings to print or cancel |
-| Admin | http://localhost:5173 | Provision an account privately using [Database setup](DATABASE_SETUP.md#local-administrator), then manage buses and bookings |
+| Admin | http://localhost:5173 | [Create an administrator](DATABASE_SETUP.md#local-administrator), review operator applications and manage bookings |
+| Operator | http://localhost:5174 | Apply as an operator. After admin approval, refresh your status, add a bus and schedule a trip |
 | API | http://localhost:4000/health | Process liveness |
 
 Sessions share a cookie across localhost ports. Use different browser profiles for simultaneous roles or sign out when switching. Stop the apps with Ctrl+C and run `npm.cmd run db:stop` to stop the private database. Data persists between runs.
@@ -97,15 +98,15 @@ The API exposes `GET /assistant` for session state, `POST /assistant/chat` for a
 
 ### Evaluation results
 
-Checks run on 28 December 2026 with Node.js, PostgreSQL 19 and Chrome. Counts below refer to individual test cases and walkthroughs, excluding the test runner’s parent suites.
+Builds, unit tests, database tests and Chrome walkthroughs ran on 29 December 2026 with Node.js, PostgreSQL 19 and Chrome. Counts exclude the test runner’s parent suites.
 
 | Check | Result |
 |---|---|
 | Production builds and customer ESLint | Passed |
 | API unit tests | 4 of 4 passed |
 | [Assistant database tests](services/api/test/assistant.mjs) | 7 of 7 passed |
-| Existing integration tests | 5 of 5 passed |
-| Chrome walkthroughs | 3 of 3 passed, covering chat at 390 and 1280 px, customer checkout and refunds, and admin flows |
+| API integration tests | 6 of 6 passed, including approval, fleet isolation and trip refunds |
+| Chrome walkthroughs | 4 of 4 passed, covering chat, customer checkout and refunds, admin review and the operator workflow |
 | [Live Gemini evaluation](services/api/test/evaluate.mjs) | **Unscored.** The key was unavailable. The command stopped before calling Google. Zero of eight prompts ran. |
 
 A fresh test database had 308 seeded departures. For tomorrow’s Bengaluru to Hyderabad route, the search found six matches starting at ₹699. An AC sleeper for two came to ₹2,598 before offers. A live hold reduced availability from 24 to 23 seats. Expiry restored it to 24 and a confirmed booking reduced it to 23. The test also verified a ₹50 seat surcharge, rejection of a fabricated citation and isolation between sessions. These checks exercise database behavior independently of model accuracy.
@@ -117,6 +118,6 @@ Run `npm.cmd run eval:ai` with credentials for the live assessment. It starts an
 - `npm.cmd test` builds the API and runs database-independent checks.
 - `npm.cmd run test:db` adds a temporary PostgreSQL cluster and integration tests.
 - `npm.cmd run test:browser` builds all workspaces and runs the integration and Chrome walkthroughs. Tests use temporary loopback ports.
-- `npm.cmd run build` builds all three workspaces.
+- `npm.cmd run build` builds all four workspaces.
 
 See [API](API_DOCUMENTATION.md), [features](FEATURE_COMPARISON.md), [tests](TEST_REPORT.md) and [security limits](SECURITY.md).

@@ -3,14 +3,13 @@
   "private": true,
   "version": "1.0.0",
   "workspaces": [
-    "apps/admin",
-    "apps/customer",
+    "apps/*",
     "services/api"
   ],
   "scripts": {
     "db:local": "node services/api/prisma/local.mjs",
     "db:stop": "node services/api/prisma/local.mjs stop",
-    "dev": "concurrently -k -n api,customer,admin \"npm run dev:api\" \"npm run dev:customer\" \"npm run dev:admin\"",
+    "dev": "concurrently -k -n api,customer,admin,operator \"npm run dev:api\" \"npm run dev:customer\" \"npm run dev:admin\" \"npm run dev:operator\"",
     "test": "npm --workspace @busease/api run build && node --test services/api/test/unit.mjs",
     "ai:key": "node services/api/configure-gemini.mjs",
     "eval:ai": "npm --workspace @busease/api run build && node services/api/test/isolated.mjs --gemini",
@@ -20,6 +19,7 @@
     "dev:api": "npm --workspace @busease/api run dev",
     "dev:customer": "npm --workspace @busease/customer run dev",
     "dev:admin": "npm --workspace @busease/admin run dev",
+    "dev:operator": "npm --workspace @busease/operator run dev",
     "build": "npm run build --workspaces --if-present",
     "db:generate": "npm --workspace @busease/api run db:generate",
     "db:migrate": "npm --workspace @busease/api run db:migrate",

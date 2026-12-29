@@ -40,4 +40,4 @@ try {
 }
 ```
 
-The command creates an administrator once. Existing users cannot be promoted or overwritten through this command. No administrator password is seeded by default. Sign in to the admin panel to manage the demo fleet.
+The command creates an administrator once. Existing users cannot be promoted or overwritten through this command. No administrator password is seeded by default. Sign in to the admin panel and open Operators to approve or reject applications. Seeded operators have no login. A newly approved operator starts with an empty fleet.

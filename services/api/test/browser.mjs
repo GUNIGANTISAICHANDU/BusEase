@@ -19,7 +19,11 @@ async function allocatePort() {
   await new Promise((resolve) => probe.close(resolve));
   return port;
 }
-const ports = { customer: await allocatePort(), admin: await allocatePort() };
+const ports = {
+  customer: await allocatePort(),
+  admin: await allocatePort(),
+  operator: await allocatePort(),
+};
 const apiPort = await allocatePort();
 const allowedOrigins = new Set([...Object.values(ports), apiPort].map(local));
 const close = [];
@@ -88,7 +92,7 @@ try {
     server.close();
     await app.close();
   });
-  for (const name of ["admin"]) {
+  for (const name of ["admin", "operator"]) {
     const vite = await preview({
       root: resolve("../../apps/" + name),
       configFile: false,
@@ -174,16 +178,52 @@ try {
   await fits(c);
   console.log("PASS customer mobile checkout, history, ticket and refund");
 
+  const o = await page("operator", 390);
+  await click(o, "Apply as an operator");
+  await fill(o, "name", "Operator Test");
+  await fill(o, "company", "Test Wheels");
+  await credentials(o, "wheels@example.org");
+  await click(o, "Submit application");
+  await visible(o, "PENDING");
   const a = await page("admin");
   await credentials(a, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
   await click(a, "Sign in");
   await visible(a, "Service overview");
   await click(a, "Operators");
-  await visible(a, "GreenLine Travels");
+  await click(a, "Approve");
+  await a
+    .getByRole("button", { name: "Approve" })
+    .waitFor({ state: "detached" });
+  await visible(a, "Test Wheels");
   await click(a, "Bookings");
   await a.locator(".ticket-row").first().click();
   await visible(a, "Test Rider");
-  console.log("PASS admin overview, fleet, booking inspection");
+  console.log("PASS admin overview, approval, booking inspection");
+
+  await click(o, "Refresh status");
+  await o.locator("summary").click();
+  await fill(o, "registrationNo", "BE-9000");
+  await fill(o, "model", "Morning Bus");
+  await click(o, "Save");
+  await visible(o, "Morning Bus");
+  await click(o, "Trips");
+  await o.locator("summary").click();
+  for (const [key, label] of [
+    ["from", "Chennai"],
+    ["to", "Mysuru"],
+  ]) {
+    await o.locator('[name="' + key + 'CityId"]').selectOption({ label });
+  }
+  const day = new Date(Date.now() + 86400000 * 4).toISOString().slice(0, 10);
+  await fill(o, "departureAt", day + "T10:30");
+  await fill(o, "arrivalAt", day + "T17:30");
+  await fill(o, "baseFare", "900");
+  await click(o, "Save");
+  await visible(o, "View manifest");
+  await fits(o);
+  await click(o, "View manifest");
+  await visible(o, "0 confirmed booking");
+  console.log("PASS operator application, fleet, schedule and manifest");
 } catch (e) {
   console.error(e.message);
   process.exitCode = 1;

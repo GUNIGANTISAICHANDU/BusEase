@@ -27,6 +27,7 @@ export async function buildApp(client?: PrismaClient, logger = true) {
   const origins = [
     process.env.CUSTOMER_ORIGIN ?? "http://localhost:3000",
     process.env.ADMIN_ORIGIN ?? "http://localhost:5173",
+    process.env.OPERATOR_ORIGIN ?? "http://localhost:5174",
   ];
   const app = Fastify({ logger, bodyLimit: 32768 });
   await app.register(cors, { origin: origins, credentials: true });

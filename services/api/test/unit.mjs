@@ -30,7 +30,12 @@ test("guards and validation run before queries", async (t) => {
   process.env.JWT_SECRET = randomBytes(48).toString("hex");
   const app = await buildApp(undefined, false);
   t.after(() => app.close());
-  for (const url of ["/auth/me", "/admin/operators", "/bookings"]) {
+  for (const url of [
+    "/auth/me",
+    "/admin/operators",
+    "/operator/buses",
+    "/bookings",
+  ]) {
     assert.equal(
       (await app.inject({ url, headers: { cookie: "busease=invalid" } }))
         .statusCode,

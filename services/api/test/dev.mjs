@@ -27,7 +27,7 @@ async function ready(port, path, needle) {
 local();
 try {
   const { commands, result } = concurrently(
-    ["api", "admin", "customer"].map((name) => ({
+    ["api", "admin", "operator", "customer"].map((name) => ({
       name,
       command: "npm run dev:" + name,
     })),
@@ -39,8 +39,9 @@ try {
       ready(4000, "/cities", "Bengaluru"),
       ready(3000, "/", "Find buses"),
       ready(5173, "/", "BusEase Admin"),
+      ready(5174, "/", "BusEase Operator"),
     ]);
-    console.log("All three dev services responded.");
+    console.log("All four dev services responded.");
   } finally {
     commands.forEach((c) => c.kill());
     await stopped;

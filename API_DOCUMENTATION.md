@@ -15,6 +15,7 @@ Responses use JSON. A failed request returns a `message`. Expect 400 for validat
 | GET /buses/search?from=Bengaluru&to=Hyderabad&date=YYYY-MM-DD | Upcoming trips by name or slug and IST date, base fare and available count |
 | GET /buses/trips/:id | Trip, stops and seats with final fare. BOOKED covers live holds and confirmed seats |
 | POST /auth/register | name, email, password. Creates a customer and signs in |
+| POST /auth/operator-application | name, email, password, company. Starts a pending operator session |
 | POST /auth/login | email and password |
 | GET /auth/me | User profile, current role and linked operator status |
 | POST /auth/logout | Empty JSON object. Clears the session cookie |
@@ -57,12 +58,12 @@ Select one to six distinct seats. One active hold per customer per trip lasts up
 | POST /admin/operators/:id/status | Accepts status APPROVED or REJECTED for a pending application |
 | GET /admin/bookings | All booking records with ticket details |
 
-Prefix these management routes with /admin. Administrator access is required.
+Use either `/admin` or `/operator` before these paths. Approved operators are restricted to their own fleet. Admins can work across fleets.
 
 | Method and suffix | Input or result |
 |---|---|
 | GET /buses | Buses with operator and seat count |
-| POST /buses | registrationNo, model, rows (1–20), isAc, isSleeper. Supply operatorId for the company owning this bus. Creates a 2+1 seat map |
+| POST /buses | registrationNo, model, rows (1–20), isAc, isSleeper. Only admins supply operatorId. Creates a 2+1 seat map |
 | GET /trips | Trips with bus and cities |
 | POST /trips | busId, fromCityId, toCityId, baseFare (1–100000 rupees), departureAt and arrivalAt as ISO timestamps with offsets. Overlaps are rejected |
 | GET /trips/:id/manifest | Confirmed booking PNRs, seat labels and lead passenger contacts |

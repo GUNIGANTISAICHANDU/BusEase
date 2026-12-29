@@ -8,9 +8,16 @@ export function active(now: Date): Prisma.BookingWhereInput {
 }
 
 // All seat changes for a trip take this row lock first, including the expiry sweep.
-export async function lockTrip(tx: Prisma.TransactionClient, tripId: string) {
-  const rows =
-    await tx.$queryRaw`SELECT id FROM trips WHERE id=${tripId} FOR UPDATE`;
+// An optional fleet filter keeps operator writes inside their own tenant.
+export async function lockTrip(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  operatorId?: string,
+) {
+  const rows = operatorId
+    ? await tx.$queryRaw`SELECT t.id FROM trips t JOIN buses b ON b.id=t."busId"
+        WHERE t.id=${tripId} AND b."operatorId"=${operatorId} FOR UPDATE OF t`
+    : await tx.$queryRaw`SELECT id FROM trips WHERE id=${tripId} FOR UPDATE`;
   if (!Array.isArray(rows) || !rows.length)
     throw new HttpError(404, "Trip unavailable.");
 }

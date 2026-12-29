@@ -11,6 +11,7 @@ const password = z
   .refine((p) => Buffer.byteLength(p) <= 72, "Use at most 72 bytes.");
 const credentials = z.strictObject({ email, password });
 const customer = credentials.extend({ name });
+const application = customer.extend({ company: name });
 
 const cookieSettings = {
   path: "/",
@@ -42,20 +43,37 @@ export async function authentication(app: FastifyInstance, db: PrismaClient) {
     },
   };
 
-  app.post("/auth/register", limited, async (req, reply) => {
-    const { email, name, password } = customer.parse(req.body);
-    const user = await db.user.create({
-      data: {
-        name,
-        email,
-        passwordHash: await hash(password, 12),
-        role: "CUSTOMER",
+  for (const operator of [false, true]) {
+    app.post(
+      operator ? "/auth/operator-application" : "/auth/register",
+      limited,
+      async (req, reply) => {
+        const body = operator
+          ? application.parse(req.body)
+          : customer.parse(req.body);
+        const user = await db.user.create({
+          data: {
+            email: body.email,
+            name: body.name,
+            passwordHash: await hash(body.password, 12),
+            role: operator ? "OPERATOR" : "CUSTOMER",
+            ...(operator && {
+              operator: {
+                create: {
+                  name: application.parse(body).company,
+                  email: body.email,
+                },
+              },
+            }),
+          },
+          select: profile,
+        });
+        await session(reply, user.id);
+        return reply.code(201).send({ user });
       },
-      select: profile,
-    });
-    await session(reply, user.id);
-    return reply.code(201).send({ user });
-  });
+    );
+  }
+
   app.post("/auth/login", limited, async (req, reply) => {
     const body = credentials.parse(req.body);
     const record = await db.user.findUnique({
@@ -63,7 +81,7 @@ export async function authentication(app: FastifyInstance, db: PrismaClient) {
       select: { ...profile, passwordHash: true },
     });
     const valid = await compare(body.password, record?.passwordHash ?? dummy);
-    if (!record || !valid || record.role === "OPERATOR")
+    if (!record || !valid)
       throw new HttpError(401, "Invalid email or password.");
     const { passwordHash, ...user } = record;
     await session(reply, user.id);

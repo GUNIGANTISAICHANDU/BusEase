@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { account, HttpError, id, name, params } from "./common.js";
@@ -71,22 +71,36 @@ export function management(app: FastifyInstance, db: PrismaClient) {
     return { bookings: rows.map(effective) };
   });
 
-  {
-    const prefix = "/admin";
+  for (const admin of [false, true]) {
+    const prefix = admin ? "/admin" : "/operator";
+    async function fleet(req: FastifyRequest) {
+      const user = await account(req, db, admin ? "ADMIN" : "OPERATOR");
+      if (admin) return {};
+      if (!user.operatorId || user.operator?.status !== "APPROVED") {
+        throw new HttpError(403, "Operator approval required.");
+      }
+      return { operatorId: user.operatorId };
+    }
     app.get(prefix + "/buses", async (req) => {
-      await account(req, db, "ADMIN");
+      const where = await fleet(req);
       return {
         buses: await db.bus.findMany({
+          where,
           include: fleetDetails,
           orderBy: { createdAt: "desc" },
         }),
       };
     });
     app.post(prefix + "/buses", async (req, reply) => {
-      await account(req, db, "ADMIN");
-      const schema = busInput.extend({ operatorId: id });
-      const { operatorId, rows, model, isAc, isSleeper, registrationNo } =
-        schema.parse(req.body);
+      const scope = await fleet(req);
+      const operatorId = admin
+        ? z.object({ operatorId: id }).parse(req.body).operatorId
+        : scope.operatorId;
+      if (!operatorId) throw new HttpError(403, "No fleet assigned.");
+      const schema = admin ? busInput.extend({ operatorId: id }) : busInput;
+      const { rows, model, isAc, isSleeper, registrationNo } = schema.parse(
+        req.body,
+      );
       await db.operator.findUniqueOrThrow({
         where: { id: operatorId, status: "APPROVED" },
       });
@@ -112,9 +126,10 @@ export function management(app: FastifyInstance, db: PrismaClient) {
     });
 
     app.get(prefix + "/trips", async (req) => {
-      await account(req, db, "ADMIN");
+      const bus = await fleet(req);
       return {
         trips: await db.trip.findMany({
+          where: { bus },
           include: {
             fromCity: true,
             toCity: true,
@@ -125,7 +140,7 @@ export function management(app: FastifyInstance, db: PrismaClient) {
       };
     });
     app.post(prefix + "/trips", async (req, reply) => {
-      await account(req, db, "ADMIN");
+      const scope = await fleet(req);
       const data = schedule.parse(req.body);
       const { busId, fromCityId, toCityId } = data;
       const departureAt = new Date(data.departureAt),
@@ -142,7 +157,7 @@ export function management(app: FastifyInstance, db: PrismaClient) {
       }
       const trip = await db.$transaction(async (tx) => {
         const bus = await tx.bus.findFirstOrThrow({
-          where: { id: busId, operator: { status: "APPROVED" } },
+          where: { id: busId, ...scope, operator: { status: "APPROVED" } },
         });
         // Serialize overlapping schedule checks on this bus.
         await tx.$queryRaw`SELECT id FROM buses WHERE id=${bus.id} AND "operatorId"=${bus.operatorId} FOR UPDATE`;
@@ -150,7 +165,7 @@ export function management(app: FastifyInstance, db: PrismaClient) {
           await tx.trip.count({
             where: {
               busId,
-
+              bus: scope,
               status: "SCHEDULED",
               departureAt: { lt: arrivalAt },
               arrivalAt: { gt: departureAt },
@@ -164,9 +179,9 @@ export function management(app: FastifyInstance, db: PrismaClient) {
     });
 
     app.get(prefix + "/trips/:id/manifest", async (req) => {
-      await account(req, db, "ADMIN");
+      const bus = await fleet(req);
       const trip = await db.trip.findFirstOrThrow({
-        where: { ...params.parse(req.params) },
+        where: { ...params.parse(req.params), bus },
         select: {
           bookings: {
             where: { status: "CONFIRMED" },
@@ -177,28 +192,28 @@ export function management(app: FastifyInstance, db: PrismaClient) {
       return { passengers: trip.bookings };
     });
     app.post(prefix + "/trips/:id/cancel", async (req) => {
-      await account(req, db, "ADMIN");
+      const bus = await fleet(req);
       const { id } = params.parse(req.params);
       return db.$transaction(
         async (tx) => {
-          await lockTrip(tx, id);
-          const trip = await tx.trip.findFirstOrThrow({ where: { id } });
+          await lockTrip(tx, id, bus.operatorId);
+          const trip = await tx.trip.findFirstOrThrow({ where: { id, bus } });
           if (trip.status !== "SCHEDULED" || trip.departureAt <= new Date())
             throw new HttpError(409, "Trip cannot be cancelled.");
           const rows = await tx.booking.findMany({
-            where: { tripId: id, status: "CONFIRMED" },
+            where: { tripId: id, trip: { bus }, status: "CONFIRMED" },
           });
           for (const row of rows)
             await cancelConfirmed(tx, row, "Trip cancelled", true);
           await tx.booking.updateMany({
-            where: { tripId: id, status: "HELD" },
+            where: { tripId: id, trip: { bus }, status: "HELD" },
             data: { status: "EXPIRED" },
           });
           await tx.seatReservation.deleteMany({
-            where: { tripId: id },
+            where: { tripId: id, booking: { trip: { bus } } },
           });
           await tx.trip.update({
-            where: { id },
+            where: { id, bus },
             data: { status: "CANCELLED" },
           });
           return { cancelled: true, refunds: rows.length };

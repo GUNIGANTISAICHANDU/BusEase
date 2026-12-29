@@ -2,7 +2,7 @@
 
 The source of truth is `services/api/prisma/schema.prisma`. The initial migration under `20261228000000_init` was regenerated from an empty schema before deployment to fresh databases.
 
-- The customer and administrator accounts use CUSTOMER and ADMIN roles. Bus companies have an approval status and own fleet records.
+- Users have CUSTOMER, OPERATOR or ADMIN roles. A user may link to an operator with PENDING, APPROVED or REJECTED status.
 - Operators own buses. Seats are unique per bus and label. Trips link one bus to an origin and destination city with optional stops.
 - Bookings belong to a user and trip. The booking stores contact JSON, a unique PNR, seat labels, server-priced fare and lifecycle timestamps.
 - Each live seat claim has a SeatReservation row with a unique tripId and seatLabel pair. Expired holds appear free even before cleanup. Writes lock the trip row first. Bus scheduling locks the bus row before testing for overlap.

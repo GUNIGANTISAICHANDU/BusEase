@@ -39,7 +39,7 @@ type Trip = {
   baseFare: number;
   status: string;
 };
-type PanelRole = "ADMIN";
+type PanelRole = "ADMIN" | "OPERATOR";
 const areas = {
   Overview: LayoutDashboard,
   Operators: Building2,
@@ -60,11 +60,12 @@ export function Panel({ role, base }: { role: PanelRole; base: string }) {
 
 function Workspace({ role }: { role: PanelRole }) {
   const { user, signOut } = useSession();
-
-  const [area, setArea] = useState<Area>("Overview");
+  const admin = role === "ADMIN";
+  const [area, setArea] = useState<Area>(admin ? "Overview" : "Fleet");
   const [detail, setDetail] = useState("");
-  const prefix = "/admin";
-  const allowed = user?.role === role;
+  const prefix = admin ? "/admin" : "/operator";
+  const allowed =
+    user?.role === role && (admin || user.operator?.status === "APPROVED");
   function navigate(page: Area) {
     setArea(page);
     setDetail("");
@@ -80,22 +81,24 @@ function Workspace({ role }: { role: PanelRole }) {
         {allowed && (
           <>
             <nav>
-              {(Object.keys(areas) as Area[]).map((key) => {
-                const Icon = areas[key];
-                return (
-                  <button
-                    key={key}
-                    className={area === key ? "active" : ""}
-                    onClick={() => navigate(key)}
-                  >
-                    <Icon size={18} />
-                    {key}
-                  </button>
-                );
-              })}
+              {(Object.keys(areas) as Area[])
+                .filter((key) => admin || key === "Fleet" || key === "Trips")
+                .map((key) => {
+                  const Icon = areas[key];
+                  return (
+                    <button
+                      key={key}
+                      className={area === key ? "active" : ""}
+                      onClick={() => navigate(key)}
+                    >
+                      <Icon size={18} />
+                      {key}
+                    </button>
+                  );
+                })}
             </nav>
             <div className="identity">
-              <strong>{user.name}</strong>
+              <strong>{user.operator?.name ?? user.name}</strong>
               <small>{user.email}</small>
               <button onClick={signOut}>
                 <LogOut size={16} />
@@ -109,12 +112,14 @@ function Workspace({ role }: { role: PanelRole }) {
         {!allowed && (
           <div className="intro">
             <span className="kicker">BusEase · Your Journey, Made Easy.</span>
-            <h1>Administration</h1>
+            <h1>{admin ? "Administration" : "Operator workspace"}</h1>
           </div>
         )}
         <Access role={role}>
           <header>
-            <span className="kicker">Platform administration</span>
+            <span className="kicker">
+              {admin ? "Platform administration" : "Trip operations"}
+            </span>
             <h1>
               {detail
                 ? area === "Trips"
@@ -135,7 +140,7 @@ function Workspace({ role }: { role: PanelRole }) {
                   <div className="banner">
                     <div>
                       <h2>Service overview</h2>
-                      <p>Review your fleet and upcoming journeys.</p>
+                      <p>Review operator applications and upcoming journeys.</p>
                     </div>
                     <button className="primary" onClick={reload}>
                       Refresh

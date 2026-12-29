@@ -8,12 +8,13 @@ import {
   type ReactNode,
 } from "react";
 
-export type Role = "ADMIN" | "CUSTOMER";
+export type Role = "ADMIN" | "OPERATOR" | "CUSTOMER";
 type User = {
   id: string;
   role: Role;
   name: string;
   email: string;
+  operator: { name: string; status: string } | null;
 };
 type Api = <T>(path: string, body?: object) => Promise<T>;
 type Session = {
@@ -120,7 +121,7 @@ export function Access({
   role: Role;
   children: ReactNode;
 }) {
-  const { api, user, loading, signIn, signOut } = useSession();
+  const { api, user, loading, signIn, signOut, refresh } = useSession();
   const [register, setRegister] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -139,6 +140,22 @@ export function Access({
           </button>
         </section>
       );
+    if (role === "OPERATOR" && user.operator?.status !== "APPROVED")
+      return (
+        <section className="auth-box">
+          <span className="kicker">Operator application</span>
+          <h2>{user.operator?.name}</h2>
+          <p>
+            Application status · <b>{user.operator?.status}</b>
+          </p>
+          <button className="primary" onClick={refresh}>
+            Refresh status
+          </button>{" "}
+          <button className="link" onClick={signOut}>
+            Sign out
+          </button>
+        </section>
+      );
     return <>{children}</>;
   }
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -146,7 +163,11 @@ export function Access({
     setBusy(true);
     setError("");
     const body = Object.fromEntries(new FormData(e.currentTarget));
-    const path = register ? "register" : "login";
+    const path = register
+      ? role === "OPERATOR"
+        ? "operator-application"
+        : "register"
+      : "login";
     try {
       signIn((await api<{ user: User }>("/auth/" + path, body)).user);
     } catch (err) {
@@ -158,14 +179,25 @@ export function Access({
   return (
     <form className="auth-box" onSubmit={submit}>
       <span className="kicker">{role} ACCOUNT</span>
-      <h2>{register ? "Create an account" : "Sign in"}</h2>
+      <h2>
+        {register
+          ? role === "CUSTOMER"
+            ? "Create an account"
+            : "Apply as an operator"
+          : "Sign in"}
+      </h2>
       {register && (
         <label>
           Full name
           <input name="name" autoComplete="name" minLength={2} required />
         </label>
       )}
-
+      {register && role === "OPERATOR" && (
+        <label>
+          Company name
+          <input name="company" minLength={2} required />
+        </label>
+      )}
       <label>
         Email address
         <input type="email" name="email" required autoComplete="email" />
@@ -189,7 +221,13 @@ export function Access({
         </p>
       )}
       <button className="primary" disabled={busy}>
-        {busy ? "Please wait…" : register ? "Create account" : "Sign in"}
+        {busy
+          ? "Please wait…"
+          : register
+            ? role === "OPERATOR"
+              ? "Submit application"
+              : "Create account"
+            : "Sign in"}
       </button>
       {role !== "ADMIN" && (
         <button
@@ -201,7 +239,11 @@ export function Access({
             setError("");
           }}
         >
-          {register ? "Already registered? Sign in" : "Create an account"}
+          {register
+            ? "Already registered? Sign in"
+            : role === "OPERATOR"
+              ? "Apply as an operator"
+              : "Create an account"}
         </button>
       )}
     </form>
